@@ -11,7 +11,8 @@ export type GuideStep = {
   page: string;
   /** 光らせる場所（data-guide 属性の値） */
   target: string | ((d: DemoData) => string);
-  done: (d: DemoData) => boolean;
+  /** ui：画面で起きた出来事（開いた・見たなど）。データに残らない操作の判定に使う */
+  done: (d: DemoData, ui: Set<string>) => boolean;
 };
 
 const userSteps: GuideStep[] = [
@@ -42,11 +43,37 @@ const userSteps: GuideStep[] = [
   },
 ];
 
-export const GUIDES: Record<RoleId, GuideStep[]> = { user: userSteps, approver: [], admin: [] };
+export const DEMO_REQUEST = 'R-0001';
+const approved = (d: DemoData) => sheet(d, '承認記録').some((r) => r['依頼ID'] === DEMO_REQUEST && r['承認者'] === 'hanako');
 
-export function currentStep(role: RoleId, d: DemoData) {
+const approverSteps: GuideStep[] = [
+  {
+    title: '承認待ちの依頼を開く', page: 'inbox', target: `req-${DEMO_REQUEST}`,
+    hint: `承認待ちの一覧から ${DEMO_REQUEST}（搬送ユニット 総組・設計審査ルート）を選びます。依頼者のコメントと、承認ルートのどこまで進んでいるかが表示されます。`,
+    done: (d, ui) => ui.has(`open:${DEMO_REQUEST}`) || approved(d),
+  },
+  {
+    title: 'ビューワで3D形状を確認', page: 'inbox', target: 'viewer',
+    hint: 'XVL・PDF・Web3Dを切り替えて形状を確認します。XVLでは断面と分解、PDFでは三面図、Web3Dはブラウザだけで回して見られます。ドラッグで回転できます。',
+    done: (d, ui) => ui.has(`view:${DEMO_REQUEST}`) || approved(d),
+  },
+  {
+    title: 'コメントを付けて承認し、次の段へ回付', page: 'inbox', target: 'approve',
+    hint: '設計審査ルートは2段です。コメントを書いて「承認」を押すと第1段が完了し、第2段の承認者（品証 次郎）へ自動で回付されます。',
+    done: (d) => approved(d),
+  },
+  {
+    title: '履歴で承認の記録を確認', page: 'inbox', target: 'hist-tab',
+    hint: '「承認記録・履歴」タブを開くと、誰がいつ、どの段で承認したかとコメントが残っています。承認済の版は証跡として削除されません。',
+    done: (d, ui) => approved(d) && ui.has(`hist:${DEMO_REQUEST}`),
+  },
+];
+
+export const GUIDES: Record<RoleId, GuideStep[]> = { user: userSteps, approver: approverSteps, admin: [] };
+
+export function currentStep(role: RoleId, d: DemoData, ui: Set<string> = new Set()) {
   const steps = GUIDES[role];
-  const i = steps.findIndex((s) => !s.done(d));
+  const i = steps.findIndex((s) => !s.done(d, ui));
   const step = i === -1 ? null : steps[i];
   const target = step ? (typeof step.target === 'function' ? step.target(d) : step.target) : '';
   return { steps, index: i === -1 ? steps.length : i, step, target };

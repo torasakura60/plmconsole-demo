@@ -9,4 +9,6 @@ export type PageProps = {
   hl: (target: string) => string;
   toast: (msg: string) => void;
   go: (page: string) => void;
+  /** 手順ガイド用：画面で起きた出来事を記録する */
+  mark: (event: string) => void;
 };

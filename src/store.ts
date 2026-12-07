@@ -161,3 +161,58 @@ export function refreshLatest(src: DemoData, file: string): DemoData {
   r['版'] = c['版']; r['同期'] = '一致';
   return d;
 }
+
+// ---- 承認（段階3） ----
+
+export type ApprovalStep = { step: number; approvers: string[]; extra: boolean };
+
+/** 依頼の承認段：ルートの段のあとに、依頼者が追加した承認者が1人1段で続く */
+export function requestSteps(d: DemoData, req: Row): ApprovalStep[] {
+  const base = routeSteps(d, String(req['ルート'])).map((s) => ({ ...s, extra: false }));
+  const extra = String(req['追加承認者'] ?? '').split(',').filter(Boolean);
+  return [...base, ...extra.map((u, i) => ({ step: base.length + i + 1, approvers: [u], extra: true }))];
+}
+
+export function currentApprovers(d: DemoData, req: Row): string[] {
+  if (req['状態'] !== '承認待ち') return [];
+  return requestSteps(d, req).find((s) => s.step === Number(req['現在段']))?.approvers ?? [];
+}
+
+export const approvalRecords = (d: DemoData, id: string) => sheet(d, '承認記録').filter((r) => r['依頼ID'] === id);
+
+/** 承認：最後の段なら承認済、そうでなければ次の段へ回付する */
+export function approve(src: DemoData, id: string, user: string, comment: string): DemoData {
+  const d = clone(src);
+  const req = sheet(d, '承認依頼').find((r) => r['依頼ID'] === id);
+  if (!req || !currentApprovers(d, req).includes(user)) return src;
+  const steps = requestSteps(d, req);
+  const step = Number(req['現在段']);
+  const last = step >= steps.length;
+  const t = now();
+  d['承認記録'] = [...sheet(d, '承認記録'), { 依頼ID: id, 段: step, 承認者: user, 結果: '承認', コメント: comment, 日時: t }];
+  const c = cadOf(d, String(req['ファイル名']));
+  if (last) {
+    req['状態'] = '承認済'; req['完了日時'] = t;
+    if (c) c['状態'] = '承認済';
+    history(d, String(req['ファイル名']), Number(req['版']), `承認（第${step}段・最終）`, user);
+  } else {
+    req['現在段'] = step + 1;
+    history(d, String(req['ファイル名']), Number(req['版']), `承認（第${step}段）→ 第${step + 1}段へ回付`, user);
+  }
+  return d;
+}
+
+/** 差戻し：依頼を終わらせ、データを登録済に戻す */
+export function sendBack(src: DemoData, id: string, user: string, comment: string): DemoData {
+  const d = clone(src);
+  const req = sheet(d, '承認依頼').find((r) => r['依頼ID'] === id);
+  if (!req || !currentApprovers(d, req).includes(user)) return src;
+  const step = Number(req['現在段']);
+  const t = now();
+  d['承認記録'] = [...sheet(d, '承認記録'), { 依頼ID: id, 段: step, 承認者: user, 結果: '差戻し', コメント: comment, 日時: t }];
+  req['状態'] = '差戻し'; req['完了日時'] = t;
+  const c = cadOf(d, String(req['ファイル名']));
+  if (c) c['状態'] = '登録済';
+  history(d, String(req['ファイル名']), Number(req['版']), `差戻し（第${step}段）`, user);
+  return d;
+}
