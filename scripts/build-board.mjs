@@ -12,5 +12,7 @@ const bridge = readFileSync(new URL('./board-bridge.html', import.meta.url), 'ut
 const tail = html.trimEnd();
 const close = tail.match(/<\/body>\s*<\/html>$|<\/html>$|<\/body>$/);
 const out = close ? tail.slice(0, close.index) + bridge + tail.slice(close.index) : `${tail}\n${bridge}`;
-writeFileSync(new URL('../public/schedule-board.html', import.meta.url), out);
+// 元のHTMLは閉じタグや doctype を省いた書き方なので、単独のページとして開けるよう頭に足す
+const head = /^\s*<!doctype/i.test(out) ? '' : '<!doctype html>\n<html lang="ja">\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n';
+writeFileSync(new URL('../public/schedule-board.html', import.meta.url), head + out);
 console.log('public/schedule-board.html を作りました');
