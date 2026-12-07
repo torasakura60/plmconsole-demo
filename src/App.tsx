@@ -1,4 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { currentStep } from './guide';
+import Request from './pages/Request';
+import Search from './pages/Search';
+import Work from './pages/Work';
+import { PageProps } from './pages/types';
 import { DemoData, downloadDemoData, loadDemoData, readDemoFile } from './data';
 import { Icon } from './Icon';
 import { RoleId, SCENARIOS, Scenario } from './scenarios';
@@ -25,7 +30,7 @@ export default function App() {
 
   const scenario = SCENARIOS.find((s) => s.id === role);
   if (scenario && data) {
-    return <Shell scenario={scenario} data={data} mode={mode} onExit={() => setRole(null)} onReset={reload} />;
+    return <Shell scenario={scenario} data={data} setData={setData} mode={mode} onExit={() => setRole(null)} onReset={reload} />;
   }
   return <Home data={data} error={error} mode={mode} setMode={setMode} loadedFrom={loadedFrom} onOpenFile={openFile} onStart={setRole} onReset={reload} />;
 }
@@ -101,12 +106,19 @@ function Home(p: {
   );
 }
 
-function Shell(p: { scenario: Scenario; data: DemoData; mode: Mode; onExit: () => void; onReset: () => void }) {
+function Shell(p: { scenario: Scenario; data: DemoData; setData: (d: DemoData) => void; mode: Mode; onExit: () => void; onReset: () => void }) {
   const s = p.scenario;
   const [page, setPage] = useState('portal');
   const [collapsed, setCollapsed] = useState(false);
+  const [msg, setMsg] = useState('');
+  const timer = useRef<number>();
   const current = s.menu.find((m) => m.id === page) ?? s.menu[0];
   const me = p.data['ユーザ']?.find((u) => u['ユーザID'] === s.userId);
+  const guide = currentStep(s.id, p.data);
+
+  const toast = (m: string) => { setMsg(m); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setMsg(''), 3500); };
+  const hl = (t: string) => (guide.step && guide.step.page === current.id && guide.target === t ? 'guide-hl' : '');
+  const props: PageProps = { data: p.data, setData: p.setData, me: s, hl, toast, go: setPage };
 
   return (
     <div className="app">
@@ -120,7 +132,7 @@ function Shell(p: { scenario: Scenario; data: DemoData; mode: Mode; onExit: () =
           <button type="button" className="btn dark" onClick={() => downloadDemoData(p.data)}><Icon name="download" size={16} />Excelでダウンロード</button>
         )}
         <button type="button" className="btn dark" onClick={p.onExit}>シナリオを変える</button>
-        <button type="button" className="btn dark" onClick={p.onReset}><Icon name="reset" size={16} />リセット</button>
+        <button type="button" className="btn dark" onClick={() => { p.onReset(); setPage('portal'); }}><Icon name="reset" size={16} />リセット</button>
       </header>
       <div className="body">
         <nav className={`side${collapsed ? ' collapsed' : ''}`} aria-label="メニュー">
@@ -129,17 +141,22 @@ function Shell(p: { scenario: Scenario; data: DemoData; mode: Mode; onExit: () =
             <span className="label">メニューをたたむ</span>
           </button>
           {s.menu.map((m) => (
-            <button type="button" key={m.id} className={`side-item${m.id === current.id ? ' active' : ''}`} onClick={() => setPage(m.id)} title={collapsed ? m.label : undefined} aria-current={m.id === current.id ? 'page' : undefined}>
+            <button type="button" key={m.id} className={`side-item${m.id === current.id ? ' active' : ''}${guide.step?.page === m.id && m.id !== current.id ? ' guide-hl' : ''}`} onClick={() => setPage(m.id)} title={collapsed ? m.label : undefined} aria-current={m.id === current.id ? 'page' : undefined}>
               <Icon name={m.icon} />
               <span className="label">{m.label}</span>
             </button>
           ))}
         </nav>
         <main className="content">
-          {current.id === 'portal' ? <Portal scenario={s} data={p.data} /> : <Placeholder title={current.label} stage={current.stage} />}
+          {current.id === 'portal' ? <Portal scenario={s} data={p.data} />
+            : current.id === 'work' ? <Work {...props} />
+            : current.id === 'search' ? <Search {...props} />
+            : current.id === 'request' ? <Request {...props} />
+            : <Placeholder title={current.label} stage={current.stage} />}
         </main>
-        <Guide scenario={s} />
+        <Guide scenario={s} guide={guide} page={current.id} go={setPage} />
       </div>
+      {msg && <div className="toast" role="status">{msg}</div>}
     </div>
   );
 }
@@ -189,15 +206,38 @@ function Placeholder({ title, stage }: { title: string; stage: number }) {
   );
 }
 
-function Guide({ scenario }: { scenario: Scenario }) {
+function Guide({ scenario, guide, page, go }: { scenario: Scenario; guide: ReturnType<typeof currentStep>; page: string; go: (p: string) => void }) {
+  const total = guide.steps.length;
+  if (total === 0) {
+    return (
+      <aside className="guide" aria-label="操作ガイド">
+        <div className="guide-head"><span className="eyebrow">操作ガイド</span></div>
+        <ol className="guide-steps">{scenario.steps.map((t, i) => <li key={t}><span className="num">{i + 1}</span><span>{t}</span></li>)}</ol>
+        <p className="muted small">このシナリオの画面は、次の段階で作ります。</p>
+      </aside>
+    );
+  }
+  const finished = guide.index >= total;
   return (
     <aside className="guide" aria-label="操作ガイド">
-      <div className="guide-head"><span className="eyebrow">操作ガイド</span><span className="mono muted">0 / {scenario.steps.length}</span></div>
-      <div className="bar"><div style={{ width: '0%' }} /></div>
+      <div className="guide-head"><span className="eyebrow">操作ガイド</span><span className="mono muted">{Math.min(guide.index + (finished ? 0 : 1), total)} / {total}</span></div>
+      <div className="bar"><div style={{ width: `${(guide.index / total) * 100}%` }} /></div>
       <ol className="guide-steps">
-        {scenario.steps.map((t, i) => <li key={t}><span className="num">{i + 1}</span><span>{t}</span></li>)}
+        {guide.steps.map((st, i) => (
+          i < guide.index ? <li key={st.title} className="done"><span className="num">✓</span><span>{st.title}</span></li>
+          : i === guide.index ? (
+            <li key={st.title} className="now">
+              <span className="num">{i + 1}</span>
+              <span className="now-body">
+                <b>{st.title}</b>
+                <span>{st.hint}</span>
+                {page !== st.page && <button type="button" className="btn sm primary" onClick={() => go(st.page)}>この操作の画面へ</button>}
+              </span>
+            </li>
+          ) : <li key={st.title}><span className="num">{i + 1}</span><span>{st.title}</span></li>
+        ))}
       </ol>
-      <p className="muted small">手順ごとの案内と、次に押す場所が光る動きは段階2から入ります。</p>
+      {finished && <div className="guide-done"><b>このシナリオは完了です</b><span>「シナリオを変える」から承認者を選ぶと、いま出した承認依頼が届いています。</span></div>}
     </aside>
   );
 }

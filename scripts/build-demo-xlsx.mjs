@@ -9,7 +9,7 @@ const rows = csv.trim().split(/\r?\n/).slice(1).map((l) => l.split(','));
 // ローカルPC：ユニークなファイル（インスタンスは構成シートで表す）
 const seen = new Map();
 for (const [lv, file, name, cad, kind, pn] of rows) {
-  if (!seen.has(file)) seen.set(file, { ファイル名: file, 品名: name, CAD: cad, 区分: kind, 品番: pn, 更新日時: '2026-12-01 09:12', サイズKB: 30 + ((file.length * 97) % 900) });
+  if (!seen.has(file)) seen.set(file, { ファイル名: file, 品名: name, CAD: cad, 区分: kind, 品番: pn, 更新日時: '2026-12-01 09:12', サイズKB: 30 + ((file.length * 97) % 900), 存在: 1, 編集済: 0 });
 }
 const local = [...seen.values()];
 const structure = rows.map(([lv, file, , , , , parent, qty]) => ({ 親ファイル: parent, 子ファイル: file, 員数: Number(qty), Lv: Number(lv) }));
@@ -41,7 +41,7 @@ const cv = [
 ];
 const cad = cv.map(([f, n, c, k, pn, v, s]) => ({ ファイル名: f, 品名: n, CAD: c, 区分: k, 品番: pn, 版: v, 状態: s, フォルダ: '全社/製品開発/搬送ユニット', 登録者: 'taro', 登録日: '2026-11-20' }));
 const requests = [
-  { 依頼ID: 'R-0001', ファイル名: 'CV_CONVEYOR_UNIT.SLDASM', 版: 2, ルート: '設計審査', 現在段: 1, 依頼者: 'taro', 追加承認者: 'goro', 状態: '承認待ち', 依頼日時: '2026-11-30 16:20', コメント: 'ベルト幅を600mmに変更しました。' },
+  { 依頼ID: 'R-0001', ファイル名: 'CV_CONVEYOR_UNIT.SLDASM', 版: 2, ルート: '設計審査', 現在段: 1, 依頼者: 'taro', 追加承認者: '', 状態: '承認待ち', 依頼日時: '2026-11-30 16:20', コメント: 'ベルト幅を600mmに変更しました。' },
   { 依頼ID: 'R-0002', ファイル名: 'CV_DRIVE_ROLLER.SLDPRT', 版: 3, ルート: '標準承認', 現在段: 1, 依頼者: 'taro', 追加承認者: '', 状態: '承認待ち', 依頼日時: '2026-11-29 10:05', コメント: 'ローラ径の公差を見直しました。' },
   { 依頼ID: 'R-0003', ファイル名: 'CV_MOTOR_BRACKET.CATPart', 版: 2, ルート: '設計審査', 現在段: 1, 依頼者: 'shiro', 追加承認者: '', 状態: '承認待ち', 依頼日時: '2026-11-28 11:05', コメント: '取付穴位置を修正しました。' },
 ];
@@ -54,6 +54,13 @@ const info = [
   { 項目: 'データ名', 値: 'PLMconsole 操作デモ用データ' },
   { 項目: '説明', 値: '表示されるデータはすべて架空のサンプルです' },
   { 項目: '作成日', 値: '2026-12-07' },
+  { 項目: '最終同期日時', 値: '' },
+];
+// 文書はSharePointで管理（PDMには登録しない）。デモではリンクの見本と本文の抜粋を持つ
+const sharepoint = [
+  { 文書名: '整備要領書_フロントフォーク.pdf', サイト: '設計部 > 技術文書', URL: 'https://example.sharepoint.com/sites/design/docs/fork-service.pdf', 本文: 'インナーチューブの振れは0.2mm以内とする。オイルシール交換時はアウターチューブを加熱しない。', 紐づけ先: 'FS_FORK_L_ASSY.CATProduct' },
+  { 文書名: '強度計算書_インナーチューブφ48.xlsx', サイト: '設計部 > 計算書', URL: 'https://example.sharepoint.com/sites/design/calc/inner-tube-48.xlsx', 本文: 'インナーチューブ外径φ48、肉厚2.0mmでの曲げ応力を確認した。安全率1.8。', 紐づけ先: 'FS_INNER_TUBE_L_ASSY.CATProduct' },
+  { 文書名: 'DR議事録_2026-11-25.docx', サイト: '設計部 > 会議', URL: 'https://example.sharepoint.com/sites/design/meeting/dr-20261125.docx', 本文: 'アウターチューブの肉抜き形状を見直す。ステアリングダンパの取付位置は現状維持。', 紐づけ先: 'FS_OUTER_TUBE_L.CATPart' },
 ];
 
 const wb = XLSX.utils.book_new();
@@ -67,6 +74,8 @@ add('ユーザ', users);
 add('承認ルート', routes);
 add('承認依頼', requests);
 add('フォルダ', folders);
+add('取出', []);
+add('SharePoint', sharepoint);
 mkdirSync(new URL('../public/', import.meta.url), { recursive: true });
 writeFileSync(new URL('../public/PLM_Demo.xlsx', import.meta.url), XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
 console.log(`PLM_Demo.xlsx: ローカルPC ${local.length} / 構成 ${structure.length} / CADデータ ${cad.length}`);

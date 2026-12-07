@@ -1,0 +1,163 @@
+// 画面の操作でデモデータ（Excelのシート）を書き換える処理
+import { DemoData, Row } from './data';
+
+export const TOP_FILE = 'FS_FRONT_SUSPENSION.CATProduct';
+export const FS_FOLDER = '全社/製品開発/フロントサスペンション';
+
+export function now() {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+export const sheet = (d: DemoData, name: string): Row[] => d[name] ?? [];
+const clone = (d: DemoData): DemoData => Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v.map((r) => ({ ...r }))]));
+
+export function info(d: DemoData, key: string) {
+  return String(sheet(d, '情報').find((r) => r['項目'] === key)?.['値'] ?? '');
+}
+function setInfo(d: DemoData, key: string, value: string) {
+  const rows = sheet(d, '情報');
+  const r = rows.find((x) => x['項目'] === key);
+  if (r) r['値'] = value; else d['情報'] = [...rows, { 項目: key, 値: value }];
+}
+
+export const cadOf = (d: DemoData, file: string) => sheet(d, 'CADデータ').find((r) => r['ファイル名'] === file);
+export const localOf = (d: DemoData, file: string) => sheet(d, 'ローカルPC').find((r) => r['ファイル名'] === file);
+export const checkoutOf = (d: DemoData, file: string) => sheet(d, '取出').find((r) => r['ファイル名'] === file);
+export const userName = (d: DemoData, id: string) => String(sheet(d, 'ユーザ').find((u) => u['ユーザID'] === id)?.['氏名'] ?? id);
+
+// 構成：ある親の下にあるファイルをすべて（重複なし）
+export function descendants(d: DemoData, top: string): string[] {
+  const out = new Set<string>([top]);
+  const queue = [top];
+  const rows = sheet(d, '構成');
+  while (queue.length) {
+    const p = queue.shift()!;
+    for (const r of rows) if (r['親ファイル'] === p && !out.has(String(r['子ファイル']))) { out.add(String(r['子ファイル'])); queue.push(String(r['子ファイル'])); }
+  }
+  return [...out];
+}
+export const children = (d: DemoData, parent: string) => sheet(d, '構成').filter((r) => r['親ファイル'] === parent);
+export const parents = (d: DemoData, child: string) => sheet(d, '構成').filter((r) => r['子ファイル'] === child && r['親ファイル']);
+
+function history(d: DemoData, file: string, ver: number, action: string, user: string) {
+  d['履歴'] = [...sheet(d, '履歴'), { ファイル名: file, 版: ver, 処理: action, 処理者: user, 日時: now() }];
+}
+
+/** 新規チェックイン：アセンブリを構成ごと登録する */
+export function registerAssembly(src: DemoData, top: string, user: string, keepAsReference: boolean): DemoData {
+  const d = clone(src);
+  const files = descendants(d, top).filter((f) => !cadOf(d, f));
+  const t = now();
+  for (const f of files) {
+    const l = localOf(d, f);
+    if (!l) continue;
+    d['CADデータ'].push({ ファイル名: f, 品名: l['品名'], CAD: l['CAD'], 区分: l['区分'], 品番: l['品番'], 版: 1, 状態: '登録済', フォルダ: FS_FOLDER, 登録者: user, 登録日: t.slice(0, 10) });
+    history(d, f, 1, '新規チェックイン', user);
+    if (keepAsReference) d['取出'] = [...sheet(d, '取出'), { ファイル名: f, 版: 1, 取出方法: '参照取出', 取出者: user, 取出日時: t, 同期: '未判定' }];
+  }
+  return d;
+}
+
+export function checkout(src: DemoData, file: string, user: string): DemoData {
+  const d = clone(src);
+  const c = cadOf(d, file);
+  if (!c) return src;
+  c['状態'] = '編集中';
+  const rows = sheet(d, '取出').filter((r) => r['ファイル名'] !== file);
+  d['取出'] = [{ ファイル名: file, 版: c['版'], 取出方法: 'チェックアウト', 取出者: user, 取出日時: now(), 同期: '未判定' }, ...rows];
+  const l = localOf(d, file);
+  if (l) { l['存在'] = 1; l['編集済'] = 0; }
+  history(d, file, Number(c['版']), 'チェックアウト', user);
+  return d;
+}
+
+export function editLocally(src: DemoData, file: string): DemoData {
+  const d = clone(src);
+  const l = localOf(d, file);
+  if (l) { l['編集済'] = 1; l['更新日時'] = now(); l['存在'] = 1; }
+  return d;
+}
+
+export function deleteLocally(src: DemoData, file: string): DemoData {
+  const d = clone(src);
+  const l = localOf(d, file);
+  if (l) l['存在'] = 0;
+  return d;
+}
+
+/** 同期：PC上のファイルとPDMの記録を比べる。ボタンを押したときだけ実行する */
+export function sync(src: DemoData): DemoData {
+  const d = clone(src);
+  for (const r of sheet(d, '取出')) {
+    const l = localOf(d, String(r['ファイル名']));
+    const c = cadOf(d, String(r['ファイル名']));
+    if (!l || Number(l['存在']) === 0) r['同期'] = 'PCにファイルなし';
+    else if (Number(l['編集済']) === 1) r['同期'] = 'ローカル更新あり';
+    else if (c && Number(c['版']) > Number(r['版'])) r['同期'] = 'PDMに新しい版';
+    else r['同期'] = '一致';
+  }
+  setInfo(d, '最終同期日時', now());
+  return d;
+}
+
+export function checkin(src: DemoData, file: string, user: string): DemoData {
+  const d = clone(src);
+  const c = cadOf(d, file);
+  const r = checkoutOf(d, file);
+  if (!c || !r || r['取出方法'] !== 'チェックアウト') return src;
+  const ver = Number(c['版']) + 1;
+  c['版'] = ver; c['状態'] = '登録済';
+  r['取出方法'] = '参照取出'; r['版'] = ver; r['取出日時'] = now(); r['同期'] = '一致';
+  const l = localOf(d, file);
+  if (l) l['編集済'] = 0;
+  history(d, file, ver, 'チェックイン', user);
+  return d;
+}
+
+export function requestApproval(src: DemoData, file: string, route: string, extra: string[], comment: string, user: string): DemoData {
+  const d = clone(src);
+  const c = cadOf(d, file);
+  if (!c) return src;
+  c['状態'] = '承認待ち';
+  const reqs = sheet(d, '承認依頼');
+  const id = `R-${String(reqs.length + 1).padStart(4, '0')}`;
+  d['承認依頼'] = [{ 依頼ID: id, ファイル名: file, 版: c['版'], ルート: route, 現在段: 1, 依頼者: user, 追加承認者: extra.join(','), 状態: '承認待ち', 依頼日時: now(), コメント: comment }, ...reqs];
+  history(d, file, Number(c['版']), '承認依頼', user);
+  return d;
+}
+
+export function routeNames(d: DemoData) {
+  return [...new Set(sheet(d, '承認ルート').filter((r) => Number(r['有効']) !== 0).map((r) => String(r['ルート'])))];
+}
+export function routeSteps(d: DemoData, route: string) {
+  const rows = sheet(d, '承認ルート').filter((r) => r['ルート'] === route && Number(r['有効']) !== 0);
+  const steps = [...new Set(rows.map((r) => Number(r['段'])))].sort((a, b) => a - b);
+  return steps.map((s) => ({ step: s, approvers: rows.filter((r) => Number(r['段']) === s).map((r) => String(r['承認者'])) }));
+}
+
+export function cancelCheckout(src: DemoData, file: string, user: string): DemoData {
+  const d = clone(src);
+  const c = cadOf(d, file);
+  const r = checkoutOf(d, file);
+  if (!c || !r) return src;
+  c['状態'] = '登録済';
+  r['取出方法'] = '参照取出';
+  const l = localOf(d, file);
+  if (l) l['編集済'] = 0;
+  history(d, file, Number(c['版']), 'チェックアウト取消', user);
+  return d;
+}
+
+/** 最新版参照取出：PDMの最新版でPC上のファイルを置き換える */
+export function refreshLatest(src: DemoData, file: string): DemoData {
+  const d = clone(src);
+  const c = cadOf(d, file);
+  const r = checkoutOf(d, file);
+  const l = localOf(d, file);
+  if (!c || !r) return src;
+  if (l) { l['存在'] = 1; l['編集済'] = 0; l['更新日時'] = now(); }
+  r['版'] = c['版']; r['同期'] = '一致';
+  return d;
+}
