@@ -8,9 +8,17 @@ export type DemoData = Record<string, Row[]>;
 export const SHEETS = ['情報', 'ローカルPC', '構成', 'CADデータ', '履歴', 'ユーザ', '承認ルート', '承認依頼', 'フォルダ'] as const;
 
 export async function loadDemoData(): Promise<DemoData> {
-  const res = await fetch(`${import.meta.env.BASE_URL}PLM_Demo.xlsx`);
-  if (!res.ok) throw new Error(`PLM_Demo.xlsx を読み込めませんでした（${res.status}）`);
-  const wb = XLSX.read(await res.arrayBuffer(), { type: 'array' });
+  const base = import.meta.env.BASE_URL;
+  const res = await fetch(`${base}PLM_Demo.xlsx`);
+  let wb: XLSX.WorkBook;
+  if (res.ok) {
+    wb = XLSX.read(await res.arrayBuffer(), { type: 'array' });
+  } else {
+    // .xlsx を置けない環境（社内確認用のプレビューなど）向け：base64のテキスト版を読む
+    const alt = await fetch(`${base}PLM_Demo.xlsx.b64.txt`);
+    if (!alt.ok) throw new Error(`PLM_Demo.xlsx を読み込めませんでした（${res.status}）`);
+    wb = XLSX.read((await alt.text()).trim(), { type: 'base64' });
+  }
   const data: DemoData = {};
   for (const name of wb.SheetNames) data[name] = XLSX.utils.sheet_to_json<Row>(wb.Sheets[name]);
   return data;
