@@ -303,3 +303,101 @@ export function folderPerms(d: DemoData, folder: string) {
   const inherited = sheet(d, '権限').filter((r) => folder.startsWith(`${r['フォルダ']}/`) && !own.some((o) => o['対象'] === r['対象']));
   return { own, inherited };
 }
+
+// ---- note（段階5） ----
+
+export type Access = 'owner' | '編集' | '参照' | null;
+
+export function parseShare(v: unknown): { user: string; perm: '参照' | '編集' }[] {
+  return String(v ?? '').split(',').filter(Boolean).map((x) => {
+    const [user, perm] = x.split(':');
+    return { user, perm: perm === '編集' ? '編集' : '参照' };
+  });
+}
+export const formatShare = (list: { user: string; perm: string }[]) => list.map((x) => `${x.user}:${x.perm}`).join(',');
+
+export function noteAccess(n: Row, user: string): Access {
+  if (n['作成者'] === user) return 'owner';
+  return parseShare(n['共有']).find((s) => s.user === user)?.perm ?? null;
+}
+
+export function newNoteId(d: DemoData) {
+  const max = Math.max(0, ...sheet(d, 'ノート').map((n) => Number(String(n['ページID']).replace(/\D/g, '')) || 0));
+  return `N-${String(max + 1).padStart(4, '0')}`;
+}
+
+/** ページとその子孫のID */
+export function noteDescendants(d: DemoData, id: string): string[] {
+  const out = [id];
+  for (let i = 0; i < out.length; i++) for (const n of sheet(d, 'ノート')) if (n['親ID'] === out[i]) out.push(String(n['ページID']));
+  return out;
+}
+
+/** いくつかのシートを丸ごと差し替える（スケジュールボードから戻ったデータなど） */
+export function setSheets(src: DemoData, sheets: Record<string, Row[]>): DemoData {
+  const d = clone(src);
+  for (const [k, v] of Object.entries(sheets)) d[k] = v.map((r) => ({ ...r }));
+  return d;
+}
+
+// ---- BOMエディター（段階5） ----
+
+const guessMaterial = (name: string, kind: string) => {
+  if (kind === 'ASSY') return '';
+  if (kind === 'STD') return /ボルト|ナット|スクリュ|ピン|ワッシャ/.test(name) ? 'SCM435' : /Oリング|シール/.test(name) ? 'NBR' : '';
+  if (/チューブ|ブラケット|ホルダ|クランプ|ブリッジ/.test(name)) return 'A6061-T6';
+  if (/スプリング/.test(name)) return 'SWOSC-V';
+  if (/メタル|ブッシュ/.test(name)) return 'PTFE複合材';
+  if (/シール|ガード/.test(name)) return 'NBR';
+  return 'S45C';
+};
+const procurement = (kind: string) => (kind === 'STD' ? '購入' : '内製');
+const itemOf = (d: DemoData, file: string) => cadOf(d, file) ?? localOf(d, file);
+
+/** CADの構成からEBOMを作る。同じ部品が別の親で使われていれば別の行にする */
+export function buildEbom(src: DemoData, top: string, user: string): DemoData {
+  const d = clone(src);
+  const rows: Row[] = [];
+  let n = 0;
+  const walk = (file: string, parent: string, qty: number, path: string) => {
+    const it = itemOf(d, file);
+    const id = `E${String(++n).padStart(4, '0')}`;
+    const kind = String(it?.['区分'] ?? '');
+    rows.push({ 製品: top, 行ID: id, 親行ID: parent, 品番: it?.['品番'] ?? '', 品名: it?.['品名'] ?? file, 員数: qty, 手配区分: procurement(kind), 材質: guessMaterial(String(it?.['品名'] ?? ''), kind), 出所: 'CAD', CADファイル: file, 構成パス: `${path}/${file}`, 並び: n });
+    for (const c of children(d, file)) walk(String(c['子ファイル']), id, Number(c['員数']) || 1, `${path}/${file}`);
+  };
+  walk(top, '', 1, '');
+  d['EBOM'] = [...sheet(d, 'EBOM').filter((r) => r['製品'] !== top), ...rows];
+  setInfo(d, `EBOM版:${top}`, '1');
+  setInfo(d, `EBOM作成:${top}`, `${now()} ${user}`);
+  return d;
+}
+
+/** CADの変更を差分で取り込む：増えた部品は足し、なくなった部品は印を付ける（手動の品目と手入力の属性は残す） */
+export function syncEbom(src: DemoData, top: string) {
+  const d = clone(src);
+  const mine = sheet(d, 'EBOM').filter((r) => r['製品'] === top);
+  const byPath = new Map(mine.filter((r) => r['出所'] === 'CAD').map((r) => [String(r['構成パス']), r]));
+  const seen = new Set<string>();
+  let added = 0, removed = 0;
+  let n = Math.max(0, ...mine.map((r) => Number(String(r['行ID']).replace(/\D/g, '')) || 0));
+  const walk = (file: string, parentId: string, qty: number, path: string) => {
+    const p = `${path}/${file}`;
+    seen.add(p);
+    let r = byPath.get(p);
+    if (!r) {
+      const it = itemOf(d, file); const kind = String(it?.['区分'] ?? '');
+      r = { 製品: top, 行ID: `E${String(++n).padStart(4, '0')}`, 親行ID: parentId, 品番: it?.['品番'] ?? '', 品名: it?.['品名'] ?? file, 員数: qty, 手配区分: procurement(kind), 材質: guessMaterial(String(it?.['品名'] ?? ''), kind), 出所: 'CAD', CADファイル: file, 構成パス: p, 並び: n, 差分: '追加' };
+      d['EBOM'] = [...sheet(d, 'EBOM'), r]; added++;
+    } else if (Number(r['員数']) !== qty && r['差分'] !== '員数変更') { r['員数'] = qty; r['差分'] = '員数変更'; }
+    for (const c of children(d, file)) walk(String(c['子ファイル']), String(r['行ID']), Number(c['員数']) || 1, p);
+  };
+  walk(top, '', 1, '');
+  for (const r of sheet(d, 'EBOM')) if (r['製品'] === top && r['出所'] === 'CAD' && !seen.has(String(r['構成パス'])) && r['差分'] !== 'CADから削除') { r['差分'] = 'CADから削除'; removed++; }
+  return { data: d, added, removed };
+}
+
+export function ebomTops(d: DemoData) {
+  const childSet = new Set(sheet(d, '構成').filter((r) => r['親ファイル']).map((r) => String(r['子ファイル'])));
+  return [...new Set(sheet(d, '構成').map((r) => String(r['親ファイル'])).filter((f) => f && !childSet.has(f)))];
+}

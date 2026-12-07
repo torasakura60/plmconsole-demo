@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { currentStep } from './guide';
 import { CadMaster, FolderAuth, Retention, Users, Wf } from './pages/Admin';
+import Bom from './pages/Bom';
 import Inbox from './pages/Inbox';
+import Note from './pages/Note';
+import Project from './pages/Project';
 import Request from './pages/Request';
 import Search from './pages/Search';
 import Work from './pages/Work';
@@ -162,6 +165,9 @@ function Shell(p: { scenario: Scenario; data: DemoData; setData: (d: DemoData) =
             : current.id === 'retention' ? <Retention {...props} />
             : current.id === 'folderAuth' ? <FolderAuth {...props} />
             : current.id === 'cadMaster' ? <CadMaster {...props} />
+            : current.id === 'note' ? <Note {...props} />
+            : current.id === 'project' ? <Project {...props} />
+            : current.id === 'bom' ? <Bom {...props} />
             : <Placeholder title={current.label} stage={current.stage} />}
         </main>
         <Guide scenario={s} guide={guide} page={current.id} go={setPage} />

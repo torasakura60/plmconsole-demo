@@ -1,0 +1,16 @@
+// スケジュールボード（ユーザーのHTMLをそのまま使う）に、デモ用のつなぎを足して public/ に置く
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+
+const src = new URL('../vendor/schedule-board/gantt-v1.0.html', import.meta.url);
+if (!existsSync(src)) {
+  console.log('スケジュールボードの元ファイルがないため、組み込みを飛ばします');
+  process.exit(0);
+}
+const html = readFileSync(src, 'utf8');
+const bridge = readFileSync(new URL('./board-bridge.html', import.meta.url), 'utf8');
+// ライブラリの中に '</body>' という文字列があるので、ファイルの最後に足す（閉じタグがあればその前）
+const tail = html.trimEnd();
+const close = tail.match(/<\/body>\s*<\/html>$|<\/html>$|<\/body>$/);
+const out = close ? tail.slice(0, close.index) + bridge + tail.slice(close.index) : `${tail}\n${bridge}`;
+writeFileSync(new URL('../public/schedule-board.html', import.meta.url), out);
+console.log('public/schedule-board.html を作りました');
