@@ -17,7 +17,14 @@ export default function Inbox({ data, setData, me, hl, toast, mark }: PageProps)
   const rows = list === 'wait' ? waiting : done;
   const req = reqs.find((r) => r['依頼ID'] === sel);
 
-  const open = (id: string) => { setSel(id); setTab('view'); setComment(''); mark(`open:${id}`); };
+  const open = (id: string) => {
+    setSel(id); setTab('view'); setComment(''); mark(`open:${id}`);
+    // 最初に開く表示形式は、CADマスタの「既定の表示形式」に従う
+    const r = reqs.find((x) => x['依頼ID'] === id);
+    const cad = cadOf(data, String(r?.['ファイル名']))?.['CAD'];
+    const def = String(sheet(data, 'CADマスタ').find((m) => m['CAD'] === cad)?.['既定の表示形式'] ?? 'XVL').toLowerCase();
+    setFormat(def === 'pdf' || def === 'web3d' ? def : 'xvl');
+  };
 
   return (
     <div className="page">

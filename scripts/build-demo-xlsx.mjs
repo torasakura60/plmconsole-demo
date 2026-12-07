@@ -28,7 +28,6 @@ const routes = [
   { ルート: '設計審査', 段: 2, 承認者: 'jiro', 有効: 1 },
   { ルート: '量産移行', 段: 1, 承認者: 'hanako', 有効: 1 },
   { ルート: '量産移行', 段: 2, 承認者: 'jiro', 有効: 1 },
-  { ルート: '量産移行', 段: 3, 承認者: 'shiro', 有効: 1 },
 ];
 // 承認者・管理者のシナリオを単独で試せるよう、別製品（搬送ユニット）を登録済みにしておく
 const cv = [
@@ -55,12 +54,38 @@ const info = [
   { 項目: '説明', 値: '表示されるデータはすべて架空のサンプルです' },
   { 項目: '作成日', 値: '2026-12-07' },
   { 項目: '最終同期日時', 値: '' },
+  { 項目: '保存世代数', 値: 3 },
+  { 項目: '自動整理', 値: 0 },
 ];
 // 文書はSharePointで管理（PDMには登録しない）。デモではリンクの見本と本文の抜粋を持つ
 const sharepoint = [
   { 文書名: '整備要領書_フロントフォーク.pdf', サイト: '設計部 > 技術文書', URL: 'https://example.sharepoint.com/sites/design/docs/fork-service.pdf', 本文: 'インナーチューブの振れは0.2mm以内とする。オイルシール交換時はアウターチューブを加熱しない。', 紐づけ先: 'FS_FORK_L_ASSY.CATProduct' },
   { 文書名: '強度計算書_インナーチューブφ48.xlsx', サイト: '設計部 > 計算書', URL: 'https://example.sharepoint.com/sites/design/calc/inner-tube-48.xlsx', 本文: 'インナーチューブ外径φ48、肉厚2.0mmでの曲げ応力を確認した。安全率1.8。', 紐づけ先: 'FS_INNER_TUBE_L_ASSY.CATProduct' },
   { 文書名: 'DR議事録_2026-11-25.docx', サイト: '設計部 > 会議', URL: 'https://example.sharepoint.com/sites/design/meeting/dr-20261125.docx', 本文: 'アウターチューブの肉抜き形状を見直す。ステアリングダンパの取付位置は現状維持。', 紐づけ先: 'FS_OUTER_TUBE_L.CATPart' },
+];
+
+// 版履歴：PDMに残っている版。承認済の版は証跡として世代整理の対象外
+const versions = [
+  ['CV_CONVEYOR_UNIT.SLDASM', 1, '承認済', '2026-10-02', 2400], ['CV_CONVEYOR_UNIT.SLDASM', 2, '通常', '2026-11-30', 2460],
+  ['CV_DRIVE_ROLLER.SLDPRT', 1, '通常', '2026-09-10', 310], ['CV_DRIVE_ROLLER.SLDPRT', 2, '承認済', '2026-10-01', 318], ['CV_DRIVE_ROLLER.SLDPRT', 3, '通常', '2026-11-29', 322],
+  ['CV_FRAME_SIDE_L.SLDPRT', 1, '承認済', '2026-10-01', 880], ['CV_FRAME_SIDE_R.SLDPRT', 1, '承認済', '2026-10-01', 880],
+  ['CV_BELT.SLDPRT', 1, '通常', '2026-08-20', 420], ['CV_BELT.SLDPRT', 2, '承認済', '2026-09-05', 432], ['CV_BELT.SLDPRT', 3, '通常', '2026-10-14', 436], ['CV_BELT.SLDPRT', 4, '通常', '2026-11-18', 441],
+  ['CV_MOTOR_BRACKET.CATPart', 1, '通常', '2026-10-20', 205], ['CV_MOTOR_BRACKET.CATPart', 2, '通常', '2026-11-28', 212],
+].map(([f, v, k, dt, kb]) => ({ ファイル名: f, 版: v, 区分: k, 登録日: dt, サイズKB: kb }));
+// フォルダ権限：上のフォルダの設定は下のフォルダに引き継がれる
+const perms = [
+  { フォルダ: '全社', 対象: '全社員', 権限: '参照' },
+  { フォルダ: '全社/製品開発', 対象: '設計一部', 権限: '編集' },
+  { フォルダ: '全社/製品開発', 対象: '設計二部', 権限: '編集' },
+  { フォルダ: '全社/製品開発', 対象: '品質保証部', 権限: '参照' },
+  { フォルダ: '全社/製品開発', 対象: '情報システム部', 権限: '管理' },
+  { フォルダ: '全社/技術文書', 対象: '品質保証部', 権限: '編集' },
+];
+const cadMaster = [
+  { CAD: 'CATIA V5', 拡張子: 'CATPart, CATProduct', 既定の表示形式: 'XVL', 構成の読取: 1, 有効: 1 },
+  { CAD: 'NX', 拡張子: 'prt', 既定の表示形式: 'XVL', 構成の読取: 1, 有効: 1 },
+  { CAD: 'SOLIDWORKS', 拡張子: 'SLDPRT, SLDASM', 既定の表示形式: 'Web3D', 構成の読取: 1, 有効: 1 },
+  { CAD: 'Creo', 拡張子: 'prt, asm', 既定の表示形式: 'XVL', 構成の読取: 1, 有効: 0 },
 ];
 
 const wb = XLSX.utils.book_new();
@@ -74,6 +99,9 @@ add('ユーザ', users);
 add('承認ルート', routes);
 add('承認依頼', requests);
 add('承認記録', []);
+add('版履歴', versions);
+add('権限', perms);
+add('CADマスタ', cadMaster);
 add('フォルダ', folders);
 add('取出', []);
 add('SharePoint', sharepoint);
