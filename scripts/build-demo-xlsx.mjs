@@ -73,6 +73,7 @@ add('履歴', history);
 add('ユーザ', users);
 add('承認ルート', routes);
 add('承認依頼', requests);
+add('承認記録', []);
 add('フォルダ', folders);
 add('取出', []);
 add('SharePoint', sharepoint);

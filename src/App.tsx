@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { currentStep } from './guide';
+import Inbox from './pages/Inbox';
 import Request from './pages/Request';
 import Search from './pages/Search';
 import Work from './pages/Work';
@@ -111,14 +112,16 @@ function Shell(p: { scenario: Scenario; data: DemoData; setData: (d: DemoData) =
   const [page, setPage] = useState('portal');
   const [collapsed, setCollapsed] = useState(false);
   const [msg, setMsg] = useState('');
+  const [ui, setUi] = useState<Set<string>>(() => new Set());
+  const mark = (e: string) => setUi((u) => (u.has(e) ? u : new Set(u).add(e)));
   const timer = useRef<number>();
   const current = s.menu.find((m) => m.id === page) ?? s.menu[0];
   const me = p.data['ユーザ']?.find((u) => u['ユーザID'] === s.userId);
-  const guide = currentStep(s.id, p.data);
+  const guide = currentStep(s.id, p.data, ui);
 
   const toast = (m: string) => { setMsg(m); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setMsg(''), 3500); };
   const hl = (t: string) => (guide.step && guide.step.page === current.id && guide.target === t ? 'guide-hl' : '');
-  const props: PageProps = { data: p.data, setData: p.setData, me: s, hl, toast, go: setPage };
+  const props: PageProps = { data: p.data, setData: p.setData, me: s, hl, toast, go: setPage, mark };
 
   return (
     <div className="app">
@@ -132,7 +135,7 @@ function Shell(p: { scenario: Scenario; data: DemoData; setData: (d: DemoData) =
           <button type="button" className="btn dark" onClick={() => downloadDemoData(p.data)}><Icon name="download" size={16} />Excelでダウンロード</button>
         )}
         <button type="button" className="btn dark" onClick={p.onExit}>シナリオを変える</button>
-        <button type="button" className="btn dark" onClick={() => { p.onReset(); setPage('portal'); }}><Icon name="reset" size={16} />リセット</button>
+        <button type="button" className="btn dark" onClick={() => { p.onReset(); setPage('portal'); setUi(new Set()); }}><Icon name="reset" size={16} />リセット</button>
       </header>
       <div className="body">
         <nav className={`side${collapsed ? ' collapsed' : ''}`} aria-label="メニュー">
@@ -152,6 +155,7 @@ function Shell(p: { scenario: Scenario; data: DemoData; setData: (d: DemoData) =
             : current.id === 'work' ? <Work {...props} />
             : current.id === 'search' ? <Search {...props} />
             : current.id === 'request' ? <Request {...props} />
+            : current.id === 'inbox' ? <Inbox {...props} />
             : <Placeholder title={current.label} stage={current.stage} />}
         </main>
         <Guide scenario={s} guide={guide} page={current.id} go={setPage} />
@@ -206,6 +210,12 @@ function Placeholder({ title, stage }: { title: string; stage: number }) {
   );
 }
 
+const DONE_NOTE: Record<RoleId, string> = {
+  user: '「シナリオを変える」から承認者を選ぶと、いま出した承認依頼が届いています。',
+  approver: '一般ユーザーのシナリオで出した依頼も、承認待ちに届きます。管理者のシナリオでは、承認者やルートの設定を変えられます。',
+  admin: '',
+};
+
 function Guide({ scenario, guide, page, go }: { scenario: Scenario; guide: ReturnType<typeof currentStep>; page: string; go: (p: string) => void }) {
   const total = guide.steps.length;
   if (total === 0) {
@@ -237,7 +247,7 @@ function Guide({ scenario, guide, page, go }: { scenario: Scenario; guide: Retur
           ) : <li key={st.title}><span className="num">{i + 1}</span><span>{st.title}</span></li>
         ))}
       </ol>
-      {finished && <div className="guide-done"><b>このシナリオは完了です</b><span>「シナリオを変える」から承認者を選ぶと、いま出した承認依頼が届いています。</span></div>}
+      {finished && <div className="guide-done"><b>このシナリオは完了です</b><span>{DONE_NOTE[scenario.id]}</span></div>}
     </aside>
   );
 }

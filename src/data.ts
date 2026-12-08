@@ -5,7 +5,7 @@ import * as XLSX from 'xlsx';
 export type Row = Record<string, string | number>;
 export type DemoData = Record<string, Row[]>;
 
-export const SHEETS = ['情報', 'ローカルPC', '構成', 'CADデータ', '履歴', 'ユーザ', '承認ルート', '承認依頼', 'フォルダ', '取出', 'SharePoint'] as const;
+export const SHEETS = ['情報', 'ローカルPC', '構成', 'CADデータ', '履歴', 'ユーザ', '承認ルート', '承認依頼', '承認記録', 'フォルダ', '取出', 'SharePoint'] as const;
 
 export async function loadDemoData(): Promise<DemoData> {
   const base = import.meta.env.BASE_URL;
