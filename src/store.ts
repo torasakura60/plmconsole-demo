@@ -45,6 +45,10 @@ function history(d: DemoData, file: string, ver: number, action: string, user: s
   d['履歴'] = [...sheet(d, '履歴'), { ファイル名: file, 版: ver, 処理: action, 処理者: user, 日時: now() }];
 }
 
+function addVersion(d: DemoData, file: string, ver: number, kb: number) {
+  d['版履歴'] = [...sheet(d, '版履歴'), { ファイル名: file, 版: ver, 区分: '通常', 登録日: now().slice(0, 10), サイズKB: kb }];
+}
+
 /** 新規チェックイン：アセンブリを構成ごと登録する */
 export function registerAssembly(src: DemoData, top: string, user: string, keepAsReference: boolean): DemoData {
   const d = clone(src);
@@ -55,6 +59,7 @@ export function registerAssembly(src: DemoData, top: string, user: string, keepA
     if (!l) continue;
     d['CADデータ'].push({ ファイル名: f, 品名: l['品名'], CAD: l['CAD'], 区分: l['区分'], 品番: l['品番'], 版: 1, 状態: '登録済', フォルダ: FS_FOLDER, 登録者: user, 登録日: t.slice(0, 10) });
     history(d, f, 1, '新規チェックイン', user);
+    addVersion(d, f, 1, Number(l['サイズKB'] ?? 0));
     if (keepAsReference) d['取出'] = [...sheet(d, '取出'), { ファイル名: f, 版: 1, 取出方法: '参照取出', 取出者: user, 取出日時: t, 同期: '未判定' }];
   }
   return d;
@@ -113,6 +118,8 @@ export function checkin(src: DemoData, file: string, user: string): DemoData {
   const l = localOf(d, file);
   if (l) l['編集済'] = 0;
   history(d, file, ver, 'チェックイン', user);
+  addVersion(d, file, ver, Number(l?.['サイズKB'] ?? 0));
+  if (info(d, '自動整理') === '1') autoPrune(d, file, Number(info(d, '保存世代数') || 3), user);
   return d;
 }
 
@@ -194,6 +201,8 @@ export function approve(src: DemoData, id: string, user: string, comment: string
   if (last) {
     req['状態'] = '承認済'; req['完了日時'] = t;
     if (c) c['状態'] = '承認済';
+    const v = sheet(d, '版履歴').find((r) => r['ファイル名'] === req['ファイル名'] && Number(r['版']) === Number(req['版']));
+    if (v) v['区分'] = '承認済';
     history(d, String(req['ファイル名']), Number(req['版']), `承認（第${step}段・最終）`, user);
   } else {
     req['現在段'] = step + 1;
@@ -215,4 +224,82 @@ export function sendBack(src: DemoData, id: string, user: string, comment: strin
   if (c) c['状態'] = '登録済';
   history(d, String(req['ファイル名']), Number(req['版']), `差戻し（第${step}段）`, user);
   return d;
+}
+
+// ---- 管理者（段階4） ----
+
+export function updateRow(src: DemoData, name: string, match: (r: Row) => boolean, patch: Row): DemoData {
+  const d = clone(src);
+  for (const r of sheet(d, name)) if (match(r)) Object.assign(r, patch);
+  return d;
+}
+export function addRow(src: DemoData, name: string, row: Row): DemoData {
+  const d = clone(src);
+  d[name] = [...sheet(d, name), row];
+  return d;
+}
+export function removeRows(src: DemoData, name: string, match: (r: Row) => boolean): DemoData {
+  const d = clone(src);
+  d[name] = sheet(d, name).filter((r) => !match(r));
+  return d;
+}
+
+export const isApprover = (d: DemoData, id: string) => {
+  const u = sheet(d, 'ユーザ').find((x) => x['ユーザID'] === id);
+  return !!u && Number(u['承認者フラグ']) === 1 && Number(u['有効']) !== 0;
+};
+
+/** 承認ルートの全段（無効も含む）。WFマネージャー用 */
+export function allRouteRows(d: DemoData, route: string) {
+  return sheet(d, '承認ルート').filter((r) => r['ルート'] === route).sort((a, b) => Number(a['段']) - Number(b['段']));
+}
+export const allRouteNames = (d: DemoData) => [...new Set(sheet(d, '承認ルート').map((r) => String(r['ルート'])))];
+
+/** 世代整理：最新から keep 世代を残し、それより古い版を消す。承認済の版は残す */
+export function pruneTargets(d: DemoData, keep: number) {
+  const byFile = new Map<string, Row[]>();
+  for (const r of sheet(d, '版履歴')) {
+    const f = String(r['ファイル名']);
+    byFile.set(f, [...(byFile.get(f) ?? []), r]);
+  }
+  const remove: Row[] = [], protect: Row[] = [];
+  for (const rows of byFile.values()) {
+    const sorted = rows.slice().sort((a, b) => Number(b['版']) - Number(a['版']));
+    for (const r of sorted.slice(keep)) (r['区分'] === '承認済' ? protect : remove).push(r);
+  }
+  return { remove, protect };
+}
+
+export function prune(src: DemoData, keep: number, user: string): DemoData {
+  const d = clone(src);
+  const { remove } = pruneTargets(d, keep);
+  const key = (r: Row) => `${r['ファイル名']}#${r['版']}`;
+  const gone = new Set(remove.map(key));
+  d['版履歴'] = sheet(d, '版履歴').filter((r) => !gone.has(key(r)));
+  for (const r of remove) history(d, String(r['ファイル名']), Number(r['版']), `旧版を削除（世代整理・${keep}世代）`, user);
+  setInfo(d, '保存世代数', String(keep));
+  setInfo(d, '最終整理日時', now());
+  return d;
+}
+
+/** 自動整理：チェックインしたファイルだけ世代整理する */
+function autoPrune(d: DemoData, file: string, keep: number, user: string) {
+  const vs = sheet(d, '版履歴').filter((r) => r['ファイル名'] === file).sort((a, b) => Number(b['版']) - Number(a['版']));
+  const gone = new Set(vs.slice(keep).filter((r) => r['区分'] !== '承認済').map((r) => Number(r['版'])));
+  if (!gone.size) return;
+  d['版履歴'] = sheet(d, '版履歴').filter((r) => !(r['ファイル名'] === file && gone.has(Number(r['版']))));
+  for (const v of gone) history(d, file, v, `旧版を削除（自動整理・${keep}世代）`, user);
+}
+
+export function setSetting(src: DemoData, key: string, value: string): DemoData {
+  const d = clone(src);
+  setInfo(d, key, value);
+  return d;
+}
+
+/** フォルダの権限：上のフォルダから引き継いだ設定も返す */
+export function folderPerms(d: DemoData, folder: string) {
+  const own = sheet(d, '権限').filter((r) => r['フォルダ'] === folder);
+  const inherited = sheet(d, '権限').filter((r) => folder.startsWith(`${r['フォルダ']}/`) && !own.some((o) => o['対象'] === r['対象']));
+  return { own, inherited };
 }

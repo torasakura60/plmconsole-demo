@@ -1,6 +1,6 @@
 // 手順ガイド：データの状態から、いまどの手順か・次にどこを押すかを決める
 import { DemoData } from './data';
-import { cadOf, checkoutOf, localOf, sheet, TOP_FILE } from './store';
+import { allRouteRows, cadOf, checkoutOf, info, isApprover, localOf, sheet, TOP_FILE } from './store';
 import { RoleId } from './scenarios';
 
 export const EDIT_FILE = 'FS_OUTER_TUBE_L.CATPart';
@@ -69,7 +69,30 @@ const approverSteps: GuideStep[] = [
   },
 ];
 
-export const GUIDES: Record<RoleId, GuideStep[]> = { user: userSteps, approver: approverSteps, admin: [] };
+const adminSteps: GuideStep[] = [
+  {
+    title: 'ユーザに承認者フラグを付ける', page: 'users', target: 'flag-shiro',
+    hint: '量産移行ルートに製造部の確認を加えるため、製造 四郎（shiro）の「承認者フラグ」をオンにします。フラグのない人は、承認ルートにも追加承認者にも選べません。',
+    done: (d) => isApprover(d, 'shiro'),
+  },
+  {
+    title: 'WFマネージャーでルートに承認者を設定', page: 'wf', target: 'wf-add',
+    hint: '「量産移行」ルートを選び「＋ 段を追加」で第3段を作り、承認者に製造 四郎を選びます。依頼者がこのルートを選ぶと、3段目まで自動で入ります。',
+    done: (d) => allRouteRows(d, '量産移行').some((r) => Number(r['段']) >= 3 && r['承認者'] === 'shiro'),
+  },
+  {
+    title: '旧版を世代数で整理（承認済の版は保護）', page: 'retention', target: 'prune',
+    hint: '残す世代数を「2世代」にすると、削除される版が赤、承認済で残る版が🔒で表示されます。確認したら「いま整理する」を押します。',
+    done: (d) => !!info(d, '最終整理日時'),
+  },
+  {
+    title: 'フォルダ権限を更新', page: 'folderAuth', target: 'perm',
+    hint: '「搬送ユニット」フォルダを選び、製造部に「参照」の権限を追加します。上のフォルダから引き継いだ設定は灰色で表示されます。',
+    done: (d) => sheet(d, '権限').some((r) => r['フォルダ'] === '全社/製品開発/搬送ユニット' && r['対象'] === '製造部'),
+  },
+];
+
+export const GUIDES: Record<RoleId, GuideStep[]> = { user: userSteps, approver: approverSteps, admin: adminSteps };
 
 export function currentStep(role: RoleId, d: DemoData, ui: Set<string> = new Set()) {
   const steps = GUIDES[role];

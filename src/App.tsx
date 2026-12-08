@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { currentStep } from './guide';
+import { CadMaster, FolderAuth, Retention, Users, Wf } from './pages/Admin';
 import Inbox from './pages/Inbox';
 import Request from './pages/Request';
 import Search from './pages/Search';
@@ -156,6 +157,11 @@ function Shell(p: { scenario: Scenario; data: DemoData; setData: (d: DemoData) =
             : current.id === 'search' ? <Search {...props} />
             : current.id === 'request' ? <Request {...props} />
             : current.id === 'inbox' ? <Inbox {...props} />
+            : current.id === 'users' ? <Users {...props} />
+            : current.id === 'wf' ? <Wf {...props} />
+            : current.id === 'retention' ? <Retention {...props} />
+            : current.id === 'folderAuth' ? <FolderAuth {...props} />
+            : current.id === 'cadMaster' ? <CadMaster {...props} />
             : <Placeholder title={current.label} stage={current.stage} />}
         </main>
         <Guide scenario={s} guide={guide} page={current.id} go={setPage} />
@@ -213,7 +219,7 @@ function Placeholder({ title, stage }: { title: string; stage: number }) {
 const DONE_NOTE: Record<RoleId, string> = {
   user: '「シナリオを変える」から承認者を選ぶと、いま出した承認依頼が届いています。',
   approver: '一般ユーザーのシナリオで出した依頼も、承認待ちに届きます。管理者のシナリオでは、承認者やルートの設定を変えられます。',
-  admin: '',
+  admin: '承認者のシナリオで依頼を開くと、CADマスタで決めた表示形式でビューワが開きます。一般ユーザーが量産移行ルートを選ぶと、追加した第3段まで自動で入ります。',
 };
 
 function Guide({ scenario, guide, page, go }: { scenario: Scenario; guide: ReturnType<typeof currentStep>; page: string; go: (p: string) => void }) {
