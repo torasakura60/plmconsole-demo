@@ -1,6 +1,6 @@
 // 手順ガイド：データの状態から、いまどの手順か・次にどこを押すかを決める
 import { DemoData } from './data';
-import { allRouteRows, cadOf, checkoutOf, info, isApprover, localOf, sheet, TOP_FILE } from './store';
+import { allRouteRows, cadOf, checkoutOf, FS_PROJECT, info, isApprover, localOf, projectOf, projectPerm, sheet, TOP_FILE } from './store';
 import { RoleId } from './scenarios';
 
 export const EDIT_FILE = 'FS_OUTER_TUBE_L.CATPart';
@@ -17,8 +17,8 @@ export type GuideStep = {
 
 const userSteps: GuideStep[] = [
   {
-    title: '198ファイルを構成ごと登録', page: 'work', target: 'register',
-    hint: `作業フォルダを開き、左のローカルPCにある ${TOP_FILE} を右の枠へドラッグします（「PDMへ登録」ボタンでも同じです）。下位の197ファイルも構成ごと登録されます。`,
+    title: 'プロジェクトに構成ごと登録', page: 'work', target: 'register',
+    hint: `作業フォルダを開き、左のローカルPCにある ${TOP_FILE} を右の枠へドラッグします（「PDMへ登録」ボタンでも同じです）。登録先は「フロントサスペンション開発」プロジェクト。下位のファイルも構成ごと登録され、ボルトなどの共通部品は登録し直さず参照します。`,
     done: (d) => !!cadOf(d, TOP_FILE),
   },
   {
@@ -86,13 +86,39 @@ const adminSteps: GuideStep[] = [
     done: (d) => !!info(d, '最終整理日時'),
   },
   {
-    title: 'フォルダ権限を更新', page: 'folderAuth', target: 'perm',
-    hint: '「搬送ユニット」フォルダを選び、製造部に「参照」の権限を追加します。上のフォルダから引き継いだ設定は灰色で表示されます。',
-    done: (d) => sheet(d, '権限').some((r) => r['フォルダ'] === '全社/製品開発/搬送ユニット' && r['対象'] === '製造部'),
+    title: 'プロジェクトのメンバーと権限を更新', page: 'members', target: 'member-add',
+    hint: '「フロントサスペンション開発」を選び、量産準備に加わる製造 四郎を「参照」で追加します。アクセス権はフォルダではなくプロジェクトに付けます（ふだんはプロジェクトを作った人が管理者として設定します）。',
+    done: (d) => !!projectPerm(projectOf(d, FS_PROJECT), 'shiro'),
   },
 ];
 
-export const GUIDES: Record<RoleId, GuideStep[]> = { user: userSteps, approver: approverSteps, admin: adminSteps };
+// 設計者：新しい機種のプロジェクトを作り、ローカルPCのTOPアセンブリをアップロードする
+const myProject = (d: DemoData) => sheet(d, 'プロジェクト').filter((p) => p['管理者'] === 'saburo').slice(-1)[0];
+const uploaded = (d: DemoData) => { const p = myProject(d); return !!p && !!p['TOPアセンブリ'] && cadOf(d, String(p['TOPアセンブリ']))?.['プロジェクト'] === p['プロジェクトID']; };
+const designerSteps: GuideStep[] = [
+  {
+    title: '新規プロジェクトを作成', page: 'projects', target: 'pj-new',
+    hint: '「＋ 新規プロジェクト」を押し、機種・コード・プロジェクト名・期間・メンバーを入れて「作成」します（見本の値が入っています）。プロジェクトは基本、機種ごとに1つ。誰でも作れて、作った人が管理者になります。',
+    done: (d) => !!myProject(d),
+  },
+  {
+    title: 'TOPアセンブリを選んでアップロード', page: 'projects', target: 'pj-upload',
+    hint: 'プロジェクトの画面で「ローカルPCからアップロード」を押し、TOPの印が付いた FS750_FRONT_SUSPENSION.CATProduct を選んで「アップロード」します。子ファイルも一緒にアップロードされます。',
+    done: (d, ui) => ui.has('pj-uploaded') || uploaded(d),
+  },
+  {
+    title: '対象ファイルを確認してOK', page: 'projects', target: 'pj-ok',
+    hint: '新しく登録するファイルと、登録し直さず参照する共通部品（ボルトなど）を確認して「OK」を押します。CADデータがプロジェクトに登録され、同時にEBOMの構成も作られます。',
+    done: (d) => uploaded(d),
+  },
+  {
+    title: 'プロジェクト画面でEBOMを確認', page: 'projects', target: 'pj-ebom',
+    hint: '「EBOM」タブを開くと、アップロードした構成から作られたEBOMが見られます。▸ で下の階層を開けます。共通部品には印が付いています。',
+    done: (d, ui) => uploaded(d) && ui.has('pj-ebom'),
+  },
+];
+
+export const GUIDES: Record<RoleId, GuideStep[]> = { designer: designerSteps, user: userSteps, approver: approverSteps, admin: adminSteps };
 
 export function currentStep(role: RoleId, d: DemoData, ui: Set<string> = new Set()) {
   const steps = GUIDES[role];

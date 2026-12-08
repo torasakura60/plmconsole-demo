@@ -1,7 +1,7 @@
 import { FormEvent, Fragment, useMemo, useState } from 'react';
 import { EDIT_FILE } from '../guide';
 import { Row } from '../data';
-import { cadOf, checkout, checkoutOf, children, now, parents, sheet, userName } from '../store';
+import { cadOf, checkout, checkoutOf, children, isCommon, now, parents, projectName, sheet, userName } from '../store';
 import { PageProps } from './types';
 import { CadBadge, StatusPill } from './Work';
 
@@ -134,8 +134,8 @@ export default function Search({ data, setData, me, hl, toast }: PageProps) {
               )}
               {tab === 'attr' && (
                 <div className="detail-body kv">
-                  {['品番', '品名', 'CAD', '区分', '版', '状態', 'フォルダ', '登録者', '登録日'].map((k) => (
-                    <Fragment key={k}><span>{k}</span><span>{k === '登録者' ? userName(data, String(selRow[k])) : String(selRow[k] ?? '')}</span></Fragment>
+                  {['品番', '品名', 'CAD', '区分', '版', '状態', 'プロジェクト', '登録者', '登録日'].map((k) => (
+                    <Fragment key={k}><span>{k}</span><span>{k === '登録者' ? userName(data, String(selRow[k])) : k === 'プロジェクト' ? (isCommon(selRow) ? '共通部品' : projectName(data, selRow[k]) || '—') : String(selRow[k] ?? '')}</span></Fragment>
                   ))}
                 </div>
               )}

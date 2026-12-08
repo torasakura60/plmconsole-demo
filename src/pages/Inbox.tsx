@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState } from 'react';
 import { DEMO_REQUEST } from '../guide';
-import { approvalRecords, approve, cadOf, currentApprovers, requestSteps, sendBack, sheet, userName } from '../store';
+import { approvalRecords, approve, cadOf, currentApprovers, isCommon, requestSteps, sendBack, sheet, userName } from '../store';
 import type { ViewFormat } from '../viewer/Viewer';
 import { PageProps } from './types';
 import { CadBadge, StatusPill } from './Work';
@@ -48,7 +48,7 @@ export default function Inbox({ data, setData, me, hl, toast, mark }: PageProps)
                 <li key={id}>
                   <button type="button" className={`req-item${sel === id ? ' sel' : ''} ${sel !== id ? hl(`req-${id}`) : ''}`} onClick={() => open(id)}>
                     <span className="req-top"><span className="mono">{id}</span><StatusPill s={r['状態']} /><span className="grow" /><span className="mono muted small">{String(r['依頼日時']).slice(5)}</span></span>
-                    <span className="name"><CadBadge cad={c?.['CAD']} /><span className="ellipsis">{c?.['品名'] ?? r['ファイル名']}</span></span>
+                    <span className="name"><CadBadge cad={c?.['CAD']} /><span className="ellipsis">{c?.['品名'] ?? r['ファイル名']}</span>{isCommon(c) && <span className="tag accent">共通部品</span>}</span>
                     <span className="muted small">{userName(data, String(r['依頼者']))}・{r['ルート']}{r['状態'] === '承認待ち' ? `（第${r['現在段']}段 / 全${steps.length}段）` : ''}</span>
                   </button>
                 </li>

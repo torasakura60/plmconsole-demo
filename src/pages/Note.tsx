@@ -1,7 +1,7 @@
 // note：Notion風のページ（階層・テンプレート・共有・コメント）＋Keep式のピン・色・アーカイブ
 import { Fragment, lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Row } from '../data';
-import { addRow, cadOf, formatShare, newNoteId, noteAccess, noteDescendants, now, parseShare, removeRows, sheet, updateRow, userName } from '../store';
+import { addRow, cadOf, formatShare, isCommon, projectName, newNoteId, noteAccess, noteDescendants, now, parseShare, removeRows, sheet, updateRow, userName } from '../store';
 import { clearPendingNote, peekPendingNote } from '../nav';
 import { PageProps } from './types';
 import { CadBadge, StatusPill } from './Work';
@@ -251,7 +251,7 @@ function CadPopover({ data, file, onClose }: { data: PageProps['data']; file: st
       {c ? (
         <div className="kv small">
           <span>品名</span><span>{c['品名']}</span><span>品番</span><span>{c['品番']}</span><span>版</span><span>{c['版']}</span>
-          <span>状態</span><span><StatusPill s={c['状態']} /></span><span>フォルダ</span><span>{c['フォルダ']}</span>
+          <span>状態</span><span><StatusPill s={c['状態']} /></span><span>プロジェクト</span><span>{isCommon(c) ? '共通部品' : projectName(data, c['プロジェクト']) || '—'}</span>
         </div>
       ) : <p className="muted small">まだPDMに登録されていません（一般ユーザーのシナリオで登録すると、ここに版や状態が出ます）。</p>}
     </div>

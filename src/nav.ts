@@ -3,3 +3,9 @@ let pendingNote = '';
 export const openNoteLater = (id: string) => { pendingNote = id; };
 export const peekPendingNote = () => pendingNote;
 export const clearPendingNote = () => { pendingNote = ''; };
+
+// プロジェクトの画面とスケジュールの間で、開くプロジェクトを渡す
+let pendingProject = '';
+export const openProjectLater = (id: string) => { pendingProject = id; };
+export const peekPendingProject = () => pendingProject;
+export const clearPendingProject = () => { pendingProject = ''; };

@@ -1,0 +1,394 @@
+// プロジェクト（設計書 v0.8）：作業の単位。基本は機種ごとに1つ。
+// 一覧・新規作成・ローカルPCからのアップロード（アセンブリは子も一緒、共通部品は参照）・EBOM・メンバーと権限
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { DemoData, Row } from '../data';
+import { Icon } from '../Icon';
+import { openProjectLater, peekPendingProject, clearPendingProject } from '../nav';
+import {
+  cadOf, createProject, isCommon, Member, now, parseMembers, PERMS, Perm, projectOf, projectPerm, ProjectForm,
+  setMembers, sheet, uploadPlan, uploadToProject, UploadItem, userName, visibleProjects,
+} from '../store';
+import { PageProps } from './types';
+import { CadBadge, StatusPill } from './Work';
+
+export const UPLOAD_SECONDS = 3;
+
+const isAdminUser = (d: DemoData, user: string) => sheet(d, 'ユーザ').find((u) => u['ユーザID'] === user)?.['権限セット'] === 'システム管理者';
+const canEdit = (p: Row, user: string) => { const r = projectPerm(p, user); return r === '管理者' || r === '編集'; };
+
+export default function Projects(props: PageProps) {
+  const { data, me, hl } = props;
+  const [open, setOpen] = useState<string>(() => { const p = peekPendingProject(); clearPendingProject(); return p; });
+  const [creating, setCreating] = useState(false);
+  const list = visibleProjects(data, me.userId);
+  const pj = open ? projectOf(data, open) : undefined;
+
+  if (pj) return <ProjectDetail {...props} pj={pj} back={() => setOpen('')} />;
+
+  const mineNew = list.filter((p) => p['管理者'] === me.userId && !p['TOPアセンブリ']).slice(-1)[0];
+  return (
+    <div className="page">
+      <div className="page-title">
+        <h1>プロジェクト</h1>
+        <span className="muted">作業の単位です。基本は機種ごとに1つ作り、CADデータの登録・権限・日程はプロジェクトに対して行います</span>
+        <span className="grow" />
+        <button type="button" className={`btn primary ${hl('pj-new')}`} onClick={() => setCreating(true)}>＋ 新規プロジェクト</button>
+      </div>
+      <section className="panel">
+        <div className="panel-head"><b>参加しているプロジェクト</b><span className="muted small">{list.length}件・誰でも新しく作れます</span></div>
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>プロジェクト名</th><th>機種</th><th>コード</th><th>期間</th><th>管理者</th><th>自分の権限</th><th>CADデータ</th></tr></thead>
+            <tbody>
+              {list.length === 0 && <tr><td colSpan={7} className="muted empty">参加しているプロジェクトはまだありません。「＋ 新規プロジェクト」から作れます。</td></tr>}
+              {list.map((p) => {
+                const id = String(p['プロジェクトID']);
+                const n = sheet(data, 'CADデータ').filter((c) => c['プロジェクト'] === id).length;
+                return (
+                  <tr key={id} className={`clickable ${p === mineNew ? hl('pj-upload') : ''}`} onClick={() => setOpen(id)}>
+                    <td><b>{p['プロジェクト名']}</b></td><td>{p['機種']}</td><td className="mono">{p['コード']}</td>
+                    <td className="mono small">{p['開始']} 〜 {p['終了']}</td><td>{userName(data, String(p['管理者']))}</td>
+                    <td>{projectPerm(p, me.userId) ?? <span className="muted">（システム管理者）</span>}</td><td className="mono">{n}件</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      {creating && <CreateDialog {...props} onClose={(id) => { setCreating(false); if (id) setOpen(id); }} />}
+    </div>
+  );
+}
+
+function CreateDialog({ data, setData, me, hl, toast, onClose }: PageProps & { onClose: (id?: string) => void }) {
+  const [f, setF] = useState<ProjectForm>({ 機種: 'FS-750', コード: 'FS750', プロジェクト名: 'FS-750 フロントサスペンション開発', 開始: '2027-01-06', 終了: '2027-09-30' });
+  const [members, setM] = useState<Member[]>([{ user: 'taro', perm: '編集' }, { user: 'hanako', perm: '参照' }, { user: 'jiro', perm: '参照' }]);
+  const users = sheet(data, 'ユーザ').filter((u) => u['ユーザID'] !== me.userId && Number(u['有効']) !== 0);
+  const ok = f.機種 && f.コード && f.プロジェクト名 && f.開始 && f.終了 && f.開始 <= f.終了;
+  const field = (k: keyof ProjectForm, label: string, type = 'text') => (
+    <div className="field"><label htmlFor={`pjf-${k}`}>{label}</label><input id={`pjf-${k}`} className="input" type={type} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></div>
+  );
+  return (
+    <div className="modal-back" role="dialog" aria-modal="true" aria-labelledby="pj-new-title">
+      <div className="modal wide">
+        <div className="modal-head"><h2 id="pj-new-title">新規プロジェクト</h2></div>
+        <div className="modal-body">
+          <p className="muted small">作ったあなたがこのプロジェクトの管理者になります。メンバーには「参照」か「編集」を付けます。</p>
+          <div className="form-grid">
+            {field('機種', '機種')}{field('コード', 'コード')}
+            <div className="span2">{field('プロジェクト名', 'プロジェクト名')}</div>
+            {field('開始', '開始日', 'date')}{field('終了', '終了日', 'date')}
+          </div>
+          <b className="small">メンバー</b>
+          <div className="member-pick">
+            <div className="member-row"><span>{me.person}</span><span className="tag">管理者（作成者）</span></div>
+            {users.map((u) => {
+              const id = String(u['ユーザID']);
+              const m = members.find((x) => x.user === id);
+              return (
+                <label key={id} className="member-row">
+                  <input type="checkbox" checked={!!m} onChange={(e) => setM(e.target.checked ? [...members, { user: id, perm: '参照' }] : members.filter((x) => x.user !== id))} />
+                  <span>{u['氏名']}<span className="muted small">・{u['部門']}</span></span>
+                  <span className="grow" />
+                  {m && <select className="input sm" aria-label={`${u['氏名']}の権限`} value={m.perm} onChange={(e) => setM(members.map((x) => (x.user === id ? { ...x, perm: e.target.value as Perm } : x)))}>
+                    <option>編集</option><option>参照</option>
+                  </select>}
+                </label>
+              );
+            })}
+          </div>
+        </div>
+        <div className="modal-foot">
+          <button type="button" className="btn" onClick={() => onClose()}>キャンセル</button>
+          <button type="button" className={`btn primary ${hl('pj-new')}`} disabled={!ok} onClick={() => {
+            const r = createProject(data, f, members, me.userId);
+            setData(r.data);
+            toast(`プロジェクト「${f.プロジェクト名}」を作りました。あなたが管理者です`);
+            onClose(r.id);
+          }}>作成</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type Tab = 'cad' | 'ebom' | 'members';
+
+function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
+  const { data, setData, me, hl, toast, mark, go, pj, back } = props;
+  const id = String(pj['プロジェクトID']);
+  const [tab, setTab] = useState<Tab>('cad');
+  const [picking, setPicking] = useState(false);
+  const [loading, setLoading] = useState<string>('');
+  const [confirm, setConfirm] = useState<string>('');
+  const edit = canEdit(pj, me.userId);
+  const cads = sheet(data, 'CADデータ').filter((c) => c['プロジェクト'] === id);
+  const top = String(pj['TOPアセンブリ'] ?? '');
+  const commonUsed = top ? uploadPlan(data, top).filter((x) => x.state === '共通部品（参照）') : [];
+
+  useEffect(() => {
+    if (!loading) return;
+    const t = window.setTimeout(() => { setConfirm(loading); setLoading(''); mark('pj-uploaded'); }, UPLOAD_SECONDS * 1000);
+    return () => window.clearTimeout(t);
+  }, [loading]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <div className="page">
+      <div className="page-title">
+        <button type="button" className="btn sm ghost" onClick={back}>← 一覧</button>
+        <h1>{pj['プロジェクト名']}</h1>
+        <span className="muted">{pj['機種']}・<span className="mono">{pj['コード']}</span>・<span className="mono">{pj['開始']} 〜 {pj['終了']}</span>・管理者 {userName(data, String(pj['管理者']))}</span>
+        <span className="grow" />
+        <button type="button" className="btn" onClick={() => { openProjectLater(id); go('project'); }}><Icon name="gantt" size={16} />スケジュール</button>
+        {edit && <button type="button" className={`btn primary ${hl('pj-upload')}`} onClick={() => setPicking(true)}><Icon name="download" size={16} />ローカルPCからアップロード</button>}
+      </div>
+      <section className="panel">
+        <div className="tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={tab === 'cad'} className={tab === 'cad' ? 'on' : ''} onClick={() => setTab('cad')}>CADデータ<span className="count">{cads.length}</span></button>
+          <button type="button" role="tab" aria-selected={tab === 'ebom'} className={`${tab === 'ebom' ? 'on' : ''} ${tab !== 'ebom' ? hl('pj-ebom') : ''}`} onClick={() => { setTab('ebom'); if (top) mark('pj-ebom'); }}>EBOM</button>
+          <button type="button" role="tab" aria-selected={tab === 'members'} className={tab === 'members' ? 'on' : ''} onClick={() => setTab('members')}>メンバーと権限<span className="count">{parseMembers(pj['メンバー']).length}</span></button>
+        </div>
+        {tab === 'cad' && (
+          cads.length === 0
+            ? <div className="empty-big"><p>まだCADデータがありません。</p>{edit && <p className="muted small">「ローカルPCからアップロード」でTOPアセンブリを選ぶと、子ファイルも一緒に登録されます。</p>}</div>
+            : <div className="table-wrap tall">
+              <table>
+                <thead><tr><th>ファイル名</th><th>品名</th><th>品番</th><th>CAD</th><th>版</th><th>状態</th><th>登録者</th></tr></thead>
+                <tbody>
+                  {cads.map((c) => (
+                    <tr key={String(c['ファイル名'])}><td className="ellipsis">{c['ファイル名']}</td><td>{c['品名']}</td><td className="mono">{c['品番']}</td><td><CadBadge cad={c['CAD']} /></td><td className="mono">{c['版']}</td><td><StatusPill s={c['状態']} /></td><td>{userName(data, String(c['登録者']))}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+              {commonUsed.length > 0 && <p className="muted small pad">このほか共通部品 {commonUsed.length}点を参照しています（共通部品の画面で管理）。</p>}
+            </div>
+        )}
+        {tab === 'ebom' && <EbomView data={data} top={top} />}
+        {tab === 'members' && <MembersEditor data={data} setData={setData} pj={pj} me={me.userId} toast={toast} hl={hl} />}
+      </section>
+
+      {picking && <PickDialog data={data} user={me.userId} hl={hl} onCancel={() => setPicking(false)} onUpload={(f) => { setPicking(false); setLoading(f); }} />}
+      {loading && (
+        <div className="loading-back" role="alertdialog" aria-modal="true" aria-busy="true" aria-labelledby="loading-title">
+          <div className="loading-box">
+            <span className="spinner" aria-hidden="true" />
+            <b id="loading-title">アップロード中…</b>
+            <span className="muted small">{loading} と子ファイル</span>
+            <div className="bar"><div className="fill-anim" style={{ animationDuration: `${UPLOAD_SECONDS}s` }} /></div>
+          </div>
+        </div>
+      )}
+      {confirm && <ConfirmDialog data={data} top={confirm} pj={pj} hl={hl} onCancel={() => { setConfirm(''); toast('登録を取りやめました'); }} onOk={() => {
+        const plan = uploadPlan(data, confirm);
+        const n = plan.filter((x) => x.state === '新規').length;
+        const c = plan.filter((x) => x.state === '共通部品（参照）').length;
+        setData(uploadToProject(data, id, confirm, me.userId));
+        setConfirm('');
+        setTab('cad');
+        toast(`${n}ファイルをプロジェクトに登録し、EBOMを作りました${c ? `（共通部品 ${c}点は参照）` : ''}`);
+      }} />}
+    </div>
+  );
+}
+
+function PickDialog({ data, user, hl, onCancel, onUpload }: { data: DemoData; user: string; hl: (t: string) => string; onCancel: () => void; onUpload: (file: string) => void }) {
+  const mine = sheet(data, 'ローカルPC').filter((r) => (!r['所有者'] || r['所有者'] === user) && Number(r['存在']) !== 0);
+  const childSet = new Set(sheet(data, '構成').filter((r) => r['親ファイル']).map((r) => String(r['子ファイル'])));
+  const asm = mine.filter((r) => r['区分'] === 'ASSY').sort((a, b) => Number(childSet.has(String(a['ファイル名']))) - Number(childSet.has(String(b['ファイル名']))));
+  const [sel, setSel] = useState('');
+  return (
+    <div className="modal-back" role="dialog" aria-modal="true" aria-labelledby="pick-title">
+      <div className="modal wide">
+        <div className="modal-head"><h2 id="pick-title">ローカルPCからアップロード</h2></div>
+        <div className="modal-body">
+          <p className="muted small">アップロードするアセンブリを選びます。TOPアセンブリを選ぶと、その下の子ファイルもすべてアップロードされます。<span className="mono">C:\Work\{user}</span>（デモ用の仮想フォルダ）</p>
+          <div className="list pick-list" role="listbox" aria-label="ローカルPCのアセンブリ">
+            {asm.map((r) => {
+              const f = String(r['ファイル名']);
+              const isTop = !childSet.has(f);
+              const done = !!cadOf(data, f);
+              return (
+                <div key={f} role="option" aria-selected={sel === f} tabIndex={0} className={`list-row${sel === f ? ' sel' : ''}${isTop && !done && sel !== f ? ' ' + hl('pj-upload') : ''}${done ? ' gone' : ''}`}
+                  onClick={() => !done && setSel(f)} onKeyDown={(e) => { if (!done && (e.key === 'Enter' || e.key === ' ')) setSel(f); }}>
+                  <span className="name"><CadBadge cad={r['CAD']} /><span className="ellipsis">{f}</span>{isTop && <span className="tag accent">TOP</span>}{done && <span className="tag">登録済み</span>}</span>
+                  <span className="muted small">{r['品名']}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        <div className="modal-foot">
+          <button type="button" className="btn" onClick={onCancel}>キャンセル</button>
+          <button type="button" className={`btn primary ${sel ? hl('pj-upload') : ''}`} disabled={!sel} onClick={() => onUpload(sel)}>アップロード</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ConfirmDialog({ data, top, pj, hl, onCancel, onOk }: { data: DemoData; top: string; pj: Row; hl: (t: string) => string; onCancel: () => void; onOk: () => void }) {
+  const plan = useMemo(() => uploadPlan(data, top), [data, top]);
+  const [filter, setFilter] = useState<'all' | UploadItem['state']>('all');
+  const count = (s: UploadItem['state']) => plan.filter((x) => x.state === s).length;
+  const byCad: Record<string, number> = {};
+  for (const x of plan) if (x.state === '新規') { const c = String(x.item?.['CAD'] ?? '-'); byCad[c] = (byCad[c] ?? 0) + 1; }
+  const shown = filter === 'all' ? plan : plan.filter((x) => x.state === filter);
+  return (
+    <div className="modal-back" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+      <div className="modal wide tall">
+        <div className="modal-head"><h2 id="confirm-title">アップロード対象ファイルの確認</h2></div>
+        <div className="modal-body">
+          <p className="muted small">OKを押すと、次のファイルが「{pj['プロジェクト名']}」に登録され、同時にEBOMの構成も作られます。</p>
+          <div className="kv">
+            <span>TOPアセンブリ</span><span className="mono">{top}</span>
+            <span>新しく登録</span><b className="mono">{count('新規')} 件</b>
+            <span>共通部品（参照だけ）</span><span className="mono">{count('共通部品（参照）')} 件</span>
+            {count('登録済み') > 0 && <><span>登録済み（そのまま）</span><span className="mono">{count('登録済み')} 件</span></>}
+            <span>CADの内訳</span><span>{Object.entries(byCad).map(([c, n]) => `${c} ${n}`).join('・')}</span>
+          </div>
+          <div className="seg" role="radiogroup" aria-label="表示するファイル">
+            {(['all', '新規', '共通部品（参照）'] as const).map((k) => <button key={k} type="button" role="radio" aria-checked={filter === k} className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>{k === 'all' ? `すべて ${plan.length}` : `${k} ${count(k)}`}</button>)}
+          </div>
+          <div className="table-wrap confirm-table">
+            <table>
+              <thead><tr><th>ファイル名</th><th>品名</th><th>CAD</th><th>扱い</th></tr></thead>
+              <tbody>
+                {shown.map((x) => (
+                  <tr key={x.file}><td className="ellipsis">{x.file}</td><td>{x.item?.['品名']}</td><td><CadBadge cad={x.item?.['CAD']} /></td>
+                    <td>{x.state === '新規' ? <span className="tag accent">新規登録</span> : x.state === '共通部品（参照）' ? <span className="tag">共通部品を参照</span> : <span className="tag">登録済み</span>}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div className="modal-foot">
+          <button type="button" className="btn" onClick={onCancel}>キャンセル</button>
+          <button type="button" className={`btn primary ${hl('pj-ok')}`} onClick={onOk}>OK</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** EBOM（読み取り）：プロジェクトのTOPアセンブリから作った構成 */
+function EbomView({ data, top }: { data: DemoData; top: string }) {
+  const rows = sheet(data, 'EBOM').filter((r) => r['製品'] === top);
+  const kids = useMemo(() => {
+    const m = new Map<string, Row[]>();
+    for (const r of rows) { const k = String(r['親行ID'] ?? ''); m.set(k, [...(m.get(k) ?? []), r]); }
+    return m;
+  }, [rows]);
+  const root = rows.find((r) => !r['親行ID']);
+  const [open, setOpen] = useState<Set<string>>(() => new Set(root ? [String(root['行ID'])] : []));
+  useEffect(() => { if (root && open.size === 0) setOpen(new Set([String(root['行ID'])])); }, [root]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!top || !root) return <div className="empty-big"><p>EBOMはまだありません。</p><p className="muted small">CADデータをアップロードすると、構成からEBOMが自動で作られます。</p></div>;
+  const line = (r: Row, depth: number): JSX.Element => {
+    const id = String(r['行ID']);
+    const ch = kids.get(id) ?? [];
+    const isOpen = open.has(id);
+    const common = isCommon(cadOf(data, String(r['CADファイル'])));
+    return (
+      <Fragment key={id}>
+        <tr>
+          <td><span className="bom-name" style={{ paddingLeft: depth * 16 }}>
+            {ch.length ? <button type="button" className="twist" aria-expanded={isOpen} aria-label={isOpen ? 'たたむ' : '開く'} onClick={() => { const s = new Set(open); if (s.has(id)) s.delete(id); else s.add(id); setOpen(s); }}>{isOpen ? '▾' : '▸'}</button> : <span className="twist" />}
+            <span className="mono">{r['品番']}</span></span></td>
+          <td>{r['品名']}{common && <span className="tag small-tag">共通部品</span>}</td>
+          <td className="mono">{r['員数']}</td><td>{r['手配区分']}</td><td>{r['材質']}</td>
+        </tr>
+        {isOpen && ch.map((c) => line(c, depth + 1))}
+      </Fragment>
+    );
+  };
+  const made = String(sheet(data, '情報').find((r) => r['項目'] === `EBOM作成:${top}`)?.['値'] ?? '');
+  return (
+    <div>
+      <div className="toolbar">
+        <span className="muted small">{rows.length}行・EBOM 版1・作業中{made ? `・作成 ${made.split(' ').slice(0, 2).join(' ')}` : ''}</span>
+        <span className="grow" />
+        <button type="button" className="btn sm" onClick={() => setOpen(new Set(rows.filter((r) => (kids.get(String(r['行ID'])) ?? []).length).map((r) => String(r['行ID']))))}>すべて開く</button>
+        <button type="button" className="btn sm" onClick={() => setOpen(new Set([String(root['行ID'])]))}>1階層だけ</button>
+      </div>
+      <div className="table-wrap bom-wrap">
+        <table className="bom">
+          <thead><tr><th>品番</th><th>品名</th><th>員数</th><th>手配区分</th><th>材質</th></tr></thead>
+          <tbody>{line(root, 0)}</tbody>
+        </table>
+      </div>
+      <p className="muted small pad">品目や属性の編集、XMLの作成はBOMエディターで行います。</p>
+    </div>
+  );
+}
+
+/** メンバーと権限（BS04 フォルダ権限の置き換え）。プロジェクトの管理者とシステム管理者が変えられる */
+export function MembersEditor({ data, setData, pj, me, toast, hl }: { data: DemoData; setData: (d: DemoData) => void; pj: Row; me: string; toast: (m: string) => void; hl: (t: string) => string }) {
+  const members = parseMembers(pj['メンバー']);
+  const can = projectPerm(pj, me) === '管理者' || isAdminUser(data, me);
+  const others = sheet(data, 'ユーザ').filter((u) => !members.some((m) => m.user === u['ユーザID']) && Number(u['有効']) !== 0);
+  const [add, setAdd] = useState('');
+  const [perm, setPerm] = useState<Perm>('参照');
+  const id = String(pj['プロジェクトID']);
+  const save = (list: Member[], msg: string) => { setData(setMembers(data, id, list)); toast(msg); };
+  return (
+    <div className="detail-body">
+      <p className="muted small">アクセス権はプロジェクトに付けます。管理者がメンバーを選び「参照／編集」を付けます。{can ? '' : '（変えられるのはプロジェクトの管理者だけです）'}</p>
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>メンバー</th><th>部門</th><th>権限</th><th /></tr></thead>
+          <tbody>
+            {members.map((m) => {
+              const u = sheet(data, 'ユーザ').find((x) => x['ユーザID'] === m.user);
+              return (
+                <tr key={m.user}>
+                  <td>{u?.['氏名'] ?? m.user}</td><td>{u?.['部門']}</td>
+                  <td>{can && m.perm !== '管理者'
+                    ? <select className="input sm" aria-label={`${u?.['氏名']}の権限`} value={m.perm} onChange={(e) => save(members.map((x) => (x.user === m.user ? { ...x, perm: e.target.value as Perm } : x)), `${u?.['氏名']}の権限を「${e.target.value}」にしました`)}>{PERMS.filter((p) => p !== '管理者').map((p) => <option key={p}>{p}</option>)}</select>
+                    : <span className={m.perm === '管理者' ? 'tag accent' : ''}>{m.perm}</span>}</td>
+                  <td className="row-acts">{can && m.perm !== '管理者' && <button type="button" className="btn sm ghost" onClick={() => save(members.filter((x) => x.user !== m.user), `${u?.['氏名']}をメンバーから外しました`)}>外す</button>}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {can && (
+        <div className="row wrap">
+          <label htmlFor={`add-${id}`} className="small">メンバーを追加</label>
+          <select id={`add-${id}`} className={`input sm ${hl('member-add')}`} value={add} onChange={(e) => setAdd(e.target.value)}>
+            <option value="">ユーザを選ぶ</option>
+            {others.map((u) => <option key={String(u['ユーザID'])} value={String(u['ユーザID'])}>{u['氏名']}（{u['部門']}）</option>)}
+          </select>
+          <select className="input sm" aria-label="追加するメンバーの権限" value={perm} onChange={(e) => setPerm(e.target.value as Perm)}><option>参照</option><option>編集</option></select>
+          <button type="button" className={`btn sm primary ${hl('member-add')}`} disabled={!add} onClick={() => { save([...members, { user: add, perm }], `${userName(data, add)}を「${perm}」で追加しました`); setAdd(''); }}>追加</button>
+        </div>
+      )}
+      <p className="muted small">更新 {now().slice(0, 10)}・プロジェクトID <span className="mono">{id}</span></p>
+    </div>
+  );
+}
+
+/** 管理者メニュー「メンバーと権限」：すべてのプロジェクトから選んで直す */
+export function ProjectMembers(props: PageProps) {
+  const { data, me } = props;
+  const list = visibleProjects(data, me.userId);
+  const [id, setId] = useState(String(list.find((p) => p['プロジェクトID'] === 'P-0002')?.['プロジェクトID'] ?? list[0]?.['プロジェクトID'] ?? ''));
+  const pj = projectOf(data, id);
+  return (
+    <div className="page">
+      <div className="page-title"><h1>メンバーと権限</h1><span className="muted">プロジェクトごとのメンバーと「参照／編集」。フォルダ権限に代わる画面です</span></div>
+      <section className="panel form-panel">
+        <div className="row wrap">
+          <div className="field">
+            <label htmlFor="pm-pj">プロジェクト</label>
+            <select id="pm-pj" className="input" value={id} onChange={(e) => setId(e.target.value)}>
+              {list.map((p) => <option key={String(p['プロジェクトID'])} value={String(p['プロジェクトID'])}>{p['プロジェクト名']}（{p['機種']}）</option>)}
+            </select>
+          </div>
+          {pj && <span className="muted small">管理者 {userName(data, String(pj['管理者']))}・{pj['開始']} 〜 {pj['終了']}</span>}
+        </div>
+      </section>
+      {pj && <section className="panel"><MembersEditor data={data} setData={props.setData} pj={pj} me={me.userId} toast={props.toast} hl={props.hl} /></section>}
+    </div>
+  );
+}
