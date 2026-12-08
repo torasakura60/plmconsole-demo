@@ -3,7 +3,7 @@
 import { Fragment } from 'react';
 import { DemoData, Row } from '../data';
 import { Icon } from '../Icon';
-import { openScrapLater } from '../nav';
+import { openScrapLater, setReturnProject } from '../nav';
 import { setProjectTeams, sheet, teamsChannelOf, teamsChannels, teamsPostToScrap, teamsTeams, userName } from '../store';
 
 type Props = { data: DemoData; setData: (d: DemoData) => void; pj: Row; me: string; edit: boolean; toast: (m: string) => void; go: (p: string) => void };
@@ -48,7 +48,7 @@ export function ProjectTeams({ data, setData, pj, me, edit, toast, go }: Props) 
         <div className="teams-body">
           <div className="row"><b className="small">{name}</b>{bot && <span className="tag small-tag">自動通知</span>}<span className="muted small mono">{p['日時']}</span><span className="grow" />
             {done
-              ? <button type="button" className="btn sm ghost" onClick={() => { openScrapLater(String(done['スクラップID'])); go('scrap'); }}><Icon name="clip" size={14} />スクラップ済み</button>
+              ? <button type="button" className="btn sm ghost" onClick={() => { openScrapLater(String(done['スクラップID'])); setReturnProject(pid, 'teams'); go('scrap'); }}><Icon name="clip" size={14} />スクラップ済み</button>
               : <button type="button" className="btn sm" onClick={() => {
                   const r = teamsPostToScrap(data, id, pid, me);
                   setData(r.data); toast('投稿をスクラップに貼りました（このプロジェクトに紐づけました）');

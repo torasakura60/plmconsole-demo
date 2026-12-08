@@ -3,6 +3,7 @@ import { Fragment, lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Row } from '../data';
 import { addRow, cadOf, formatShare, isCommon, projectName, visibleProjects, newNoteId, noteAccess, noteDescendants, now, parseShare, removeRows, sheet, updateRow, userName } from '../store';
 import { clearPendingNote, peekPendingNote } from '../nav';
+import { BackToProject, useReturnProject } from './BackToProject';
 import { PageProps } from './types';
 import { CadBadge, StatusPill } from './Work';
 
@@ -21,7 +22,8 @@ const TEMPLATES: { id: string; title: string; note: string; html: string }[] = [
 
 const snippet = (html: unknown) => String(html ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90);
 
-export default function Note({ data, setData, me, toast }: PageProps) {
+export default function Note({ data, setData, me, toast, go }: PageProps) {
+  const ret = useReturnProject();
   const [sel, setSel] = useState(peekPendingNote);
   useEffect(clearPendingNote, []);
   const [archive, setArchive] = useState(false);
@@ -81,7 +83,7 @@ export default function Note({ data, setData, me, toast }: PageProps) {
 
   return (
     <div className="page note-page">
-      <div className="page-title"><h1>note</h1><span className="muted">設計のメモや議事録を書いて、CADデータに紐づけ、チームで共有します</span></div>
+      <div className="page-title"><BackToProject ret={ret} data={data} go={go} /><h1>note</h1><span className="muted">設計のメモや議事録を書いて、CADデータに紐づけ、チームで共有します</span></div>
       <div className="split note-split">
         <aside className="panel note-side" aria-label="ページ">
           <div className="note-side-head">

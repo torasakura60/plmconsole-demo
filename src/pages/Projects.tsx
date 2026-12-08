@@ -4,7 +4,7 @@ import { Fragment, lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import type { ViewFormat } from '../viewer/Viewer';
 import { DemoData, Row } from '../data';
 import { Icon } from '../Icon';
-import { openNoteLater, openProjectLater, openScrapLater, peekPendingProject, clearPendingProject } from '../nav';
+import { openNoteLater, openProjectLater, openScrapLater, peekPendingProject, clearPendingProject, setReturnProject, takePendingTab } from '../nav';
 import {
   addRow, cadMaterial, cadOf, createProject, isCommon, makerName, newNoteId, noteAccess, purchaseOf, Member, now, parseMembers, PERMS, Perm, projectOf, projectPerm, ProjectForm,
   setMembers, sheet, uploadPlan, uploadToProject, UploadItem, userName, visibleProjects,
@@ -128,7 +128,7 @@ type Tab = 'cad' | 'ebom' | 'docs' | 'trials' | 'notes' | 'teams' | 'scrap' | 'm
 function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
   const { data, setData, me, hl, toast, mark, go, pj, back } = props;
   const id = String(pj['プロジェクトID']);
-  const [tab, setTab] = useState<Tab>('cad');
+  const [tab, setTab] = useState<Tab>(() => (takePendingTab() || 'cad') as Tab);
   const [picking, setPicking] = useState(false);
   const [loading, setLoading] = useState<string>('');
   const [confirm, setConfirm] = useState<string>('');
@@ -142,7 +142,7 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
   const newNote = () => {
     const nid = newNoteId(data);
     setData(addRow(data, 'ノート', { ページID: nid, プロジェクト: id, 親ID: '', タイトル: '無題', 本文: '', 作成者: me.userId, 作成日時: now(), 更新日時: now(), ピン: 0, 色: '', アーカイブ: 0, 紐づけCAD: '', 共有: '' }));
-    openNoteLater(nid); go('note');
+    openNoteLater(nid); setReturnProject(id, 'notes'); go('note');
   };
   const commonUsed = top ? uploadPlan(data, top).filter((x) => x.state === '共通部品（参照）') : [];
 
@@ -198,25 +198,41 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
               <span className="grow" />
               {edit && <button type="button" className="btn sm" onClick={newNote}><Icon name="note" size={14} />このプロジェクトのnoteを作る</button>}
             </div>
-            {notes.length === 0 ? <p className="muted small">このプロジェクトに紐づいたnoteはありません。noteの画面で、プロジェクトを選ぶと紐づきます。</p>
-              : notes.map((n) => {
-                const parent = n['親ID'] ? sheet(data, 'ノート').find((x) => x['ページID'] === n['親ID']) : undefined;
-                const text = String(n['本文'] ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
-                return (
-                  <button key={String(n['ページID'])} type="button" className={`pick scrap-pick c-${n['色'] || 'none'}`} onClick={() => { openNoteLater(String(n['ページID'])); go('note'); }}>
-                    <span className="ellipsis"><b>{n['タイトル']}</b>{Number(n['ピン']) === 1 && <span className="tag small-tag">ピン</span>}{parent && <span className="muted small">（{parent['タイトル']} の子ページ）</span>}</span>
-                    <span className="muted small ellipsis">{text}</span>
-                    <span className="muted small">{userName(data, String(n['作成者']))}・更新 <span className="mono">{n['更新日時']}</span>{n['作成者'] !== me.userId && '・共有'}</span>
-                  </button>
-                );
-              })}
+            {notes.length === 0 ? <p className="muted small">このプロジェクトに紐づいたnoteはありません。noteの画面で、プロジェクトを選ぶと紐づきます。</p> : (
+              <div className="note-cards pj-cards">
+                {notes.map((n) => {
+                  const parent = n['親ID'] ? sheet(data, 'ノート').find((x) => x['ページID'] === n['親ID']) : undefined;
+                  const text = String(n['本文'] ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
+                  return (
+                    <button key={String(n['ページID'])} type="button" className={`note-card c-${n['色'] || 'none'}`} onClick={() => { openNoteLater(String(n['ページID'])); setReturnProject(id, 'notes'); go('note'); }}>
+                      <span className="nc-top"><b className="ellipsis">{n['タイトル'] || '無題'}</b>{Number(n['ピン']) === 1 && <span aria-label="ピン留め">📌</span>}</span>
+                      {parent && <span className="muted small ellipsis">{parent['タイトル']} の子ページ</span>}
+                      <span className="nc-body">{text}</span>
+                      <span className="nc-foot muted small"><span>{n['作成者'] === me.userId ? '' : `${userName(data, String(n['作成者']))}から共有・`}{String(n['更新日時']).slice(5, 16)}</span></span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
         {tab === 'teams' && <ProjectTeams data={data} setData={setData} pj={pj} me={me.userId} edit={edit} toast={toast} go={go} />}
         {tab === 'scrap' && (
           <div className="detail-body">
-            {scraps.length === 0 ? <p className="muted small">このプロジェクトに紐づいたスクラップはありません。スクラップの画面で、プロジェクトを選ぶと紐づきます。</p>
-              : scraps.map((x) => <button key={String(x['スクラップID'])} type="button" className="pick" onClick={() => { openScrapLater(String(x['スクラップID'])); go('scrap'); }}><span className="ellipsis">{x['タイトル']}</span><span className="muted small">{x['サイト'] || x['出どころ'] || ''}・{userName(data, String(x['作成者']))}</span></button>)}
+            {scraps.length === 0 ? <p className="muted small">このプロジェクトに紐づいたスクラップはありません。スクラップの画面か、Teamsタブの投稿から紐づけられます。</p> : (
+              <div className="note-cards pj-cards">
+                {[...scraps].sort((a, b) => Number(b['ピン']) - Number(a['ピン']) || String(b['作成日時']).localeCompare(String(a['作成日時']))).map((x) => (
+                  <button key={String(x['スクラップID'])} type="button" className={`note-card scrap-card c-${x['色'] || 'none'}`} onClick={() => { openScrapLater(String(x['スクラップID'])); setReturnProject(id, 'scrap'); go('scrap'); }}>
+                    <span className="nc-top"><span className="tag">{x['種類'] === 'URL' ? 'Web' : x['種類'] === 'Teams' ? 'Teams' : '本文'}</span><b className="ellipsis">{x['タイトル'] || '無題'}</b>{Number(x['ピン']) === 1 && <span aria-label="ピン留め">📌</span>}</span>
+                    <span className="muted small ellipsis">{x['サイト'] || x['出どころ'] || ''}</span>
+                    <span className="nc-body">{x['要約'] || (x['URL'] ? String(x['URL']) : '')}</span>
+                    {x['メモ'] ? <span className="sc-memo small">✎ {x['メモ']}</span> : null}
+                    <span className="sc-tags">{String(x['タグ'] ?? '').split(',').map((t) => t.trim()).filter(Boolean).map((t) => <span key={t} className="tag">#{t}</span>)}</span>
+                    <span className="nc-foot muted small"><span>{x['作成者'] === me.userId ? '' : `${userName(data, String(x['作成者']))}から共有・`}{String(x['作成日時']).slice(5, 16)}</span></span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
         {tab === 'members' && <MembersEditor data={data} setData={setData} pj={pj} me={me.userId} toast={toast} hl={hl} />}

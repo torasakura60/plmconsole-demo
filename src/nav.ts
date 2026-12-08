@@ -6,7 +6,9 @@ export const clearPendingNote = () => { pendingNote = ''; };
 
 // プロジェクトの画面とスケジュールの間で、開くプロジェクトを渡す
 let pendingProject = '';
-export const openProjectLater = (id: string) => { pendingProject = id; };
+let pendingTab = '';
+export const openProjectLater = (id: string, tab = '') => { pendingProject = id; pendingTab = tab; };
+export const takePendingTab = () => { const v = pendingTab; pendingTab = ''; return v; };
 export const peekPendingProject = () => pendingProject;
 export const clearPendingProject = () => { pendingProject = ''; };
 
@@ -14,3 +16,9 @@ export const clearPendingProject = () => { pendingProject = ''; };
 let pendingScrap = '';
 export const openScrapLater = (id: string) => { pendingScrap = id; };
 export const takePendingScrap = () => { const v = pendingScrap; pendingScrap = ''; return v; };
+
+// プロジェクトの画面から note・スクラップへ移ったとき、元のプロジェクトのタブへ戻れるようにする（迷子にしない）
+export type ReturnProject = { id: string; tab: string };
+let returnProject: ReturnProject | null = null;
+export const setReturnProject = (id: string, tab: string) => { returnProject = { id, tab }; };
+export const takeReturnProject = () => { const v = returnProject; returnProject = null; return v; };

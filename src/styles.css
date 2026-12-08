@@ -534,3 +534,8 @@ pre.xml { margin: 0; padding: 12px 14px; max-height: 420px; overflow: auto; font
 .teams-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .teams-body .row { gap: 8px; }
 .teams-text { margin: 0; white-space: pre-wrap; font-size: 13.5px; }
+
+/* プロジェクトから来たときの「戻る」と、プロジェクトのnote・スクラップのカード */
+.back-pj { margin-right: 4px; }
+.pj-cards { padding: 0; }
+.pj-cards .note-card { cursor: pointer; font: inherit; }

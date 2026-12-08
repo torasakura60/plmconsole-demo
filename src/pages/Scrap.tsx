@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { Row } from '../data';
 import { Icon } from '../Icon';
 import { openNoteLater, takePendingScrap } from '../nav';
+import { BackToProject, useReturnProject } from './BackToProject';
 import {
   addScrap, noteAccess, parsePaste, removeRows, SAMPLE_URL, scrapTags, scrapToNote, sheet, now, updateRow, userName, visibleProjects, projectName,
 } from '../store';
@@ -12,6 +13,7 @@ import { PageProps } from './types';
 const SAMPLE_MAIL = '件名: 【試作】FS-750 アウターチューブ 切削サンプル納期のご連絡\n差出人: 試作課（架空精機）\nお世話になっております。ご依頼の切削サンプルは12月18日に出荷予定です。\n表面処理は前回と同じ硬質アルマイトで進めます。';
 
 export default function Scrap({ data, setData, me, toast, go }: PageProps) {
+  const ret = useReturnProject();
   const [text, setText] = useState('');
   const [q, setQ] = useState('');
   const [tag, setTag] = useState('');
@@ -43,7 +45,7 @@ export default function Scrap({ data, setData, me, toast, go }: PageProps) {
 
   return (
     <div className="page note-page scrap-page">
-      <div className="page-title"><h1>スクラップ</h1><span className="muted">メールやWebの記事を、とりあえず集めておく場所です。あとでタグや色で整理したり、noteにしたりできます</span></div>
+      <div className="page-title"><BackToProject ret={ret} data={data} go={go} /><h1>スクラップ</h1><span className="muted">メールやWebの記事を、とりあえず集めておく場所です。あとでタグや色で整理したり、noteにしたりできます</span></div>
 
       <section className="panel scrap-input">
         <label htmlFor="scrap-text" className="sr-only">URLか本文を貼る</label>
