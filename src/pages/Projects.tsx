@@ -11,6 +11,7 @@ import {
 } from '../store';
 import { PageProps } from './types';
 import { ProjectDocs, ProjectTrials } from './ProjectInfo';
+import { ProjectTeams, TeamsPicker } from './ProjectTeams';
 import { CadBadge, StatusPill } from './Work';
 
 export const UPLOAD_SECONDS = 3;
@@ -69,6 +70,7 @@ export default function Projects(props: PageProps) {
 function CreateDialog({ data, setData, me, hl, toast, onClose }: PageProps & { onClose: (id?: string) => void }) {
   const [f, setF] = useState<ProjectForm>({ 機種: 'FS-750', コード: 'FS750', プロジェクト名: 'FS-750 フロントサスペンション開発', 開始: '2027-01-06', 終了: '2027-09-30' });
   const [members, setM] = useState<Member[]>([{ user: 'taro', perm: '編集' }, { user: 'hanako', perm: '参照' }, { user: 'jiro', perm: '参照' }]);
+  const [teams, setTeams] = useState({ team: 'TM02', channel: 'CH23' });
   const users = sheet(data, 'ユーザ').filter((u) => u['ユーザID'] !== me.userId && Number(u['有効']) !== 0);
   const ok = f.機種 && f.コード && f.プロジェクト名 && f.開始 && f.終了 && f.開始 <= f.終了;
   const field = (k: keyof ProjectForm, label: string, type = 'text') => (
@@ -85,6 +87,9 @@ function CreateDialog({ data, setData, me, hl, toast, onClose }: PageProps & { o
             <div className="span2">{field('プロジェクト名', 'プロジェクト名')}</div>
             {field('開始', '開始日', 'date')}{field('終了', '終了日', 'date')}
           </div>
+          <b className="small">Teamsのチャネル</b>
+          <TeamsPicker data={data} team={teams.team} channel={teams.channel} idPrefix="pjf-teams" onChange={(team, channel) => setTeams({ team, channel })} />
+          <p className="muted small">選んだチャネルの投稿を、プロジェクトの「Teams」タブで読めます。あとから変えることもできます。</p>
           <b className="small">メンバー</b>
           <div className="member-pick">
             <div className="member-row"><span>{me.person}</span><span className="tag">管理者（作成者）</span></div>
@@ -107,7 +112,7 @@ function CreateDialog({ data, setData, me, hl, toast, onClose }: PageProps & { o
         <div className="modal-foot">
           <button type="button" className="btn" onClick={() => onClose()}>キャンセル</button>
           <button type="button" className={`btn primary ${hl('pj-new')}`} disabled={!ok} onClick={() => {
-            const r = createProject(data, f, members, me.userId);
+            const r = createProject(data, f, members, me.userId, teams);
             setData(r.data);
             toast(`プロジェクト「${f.プロジェクト名}」を作りました。あなたが管理者です`);
             onClose(r.id);
@@ -118,7 +123,7 @@ function CreateDialog({ data, setData, me, hl, toast, onClose }: PageProps & { o
   );
 }
 
-type Tab = 'cad' | 'ebom' | 'docs' | 'trials' | 'notes' | 'scrap' | 'members';
+type Tab = 'cad' | 'ebom' | 'docs' | 'trials' | 'notes' | 'teams' | 'scrap' | 'members';
 
 function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
   const { data, setData, me, hl, toast, mark, go, pj, back } = props;
@@ -164,6 +169,7 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
           <button type="button" role="tab" aria-selected={tab === 'docs'} className={tab === 'docs' ? 'on' : ''} onClick={() => setTab('docs')}>ドキュメント</button>
           <button type="button" role="tab" aria-selected={tab === 'trials'} className={tab === 'trials' ? 'on' : ''} onClick={() => setTab('trials')}>試作・試験情報</button>
           <button type="button" role="tab" aria-selected={tab === 'notes'} className={tab === 'notes' ? 'on' : ''} onClick={() => setTab('notes')}>note<span className="count">{notes.length}</span></button>
+          <button type="button" role="tab" aria-selected={tab === 'teams'} className={tab === 'teams' ? 'on' : ''} onClick={() => setTab('teams')}>Teams</button>
           <button type="button" role="tab" aria-selected={tab === 'scrap'} className={tab === 'scrap' ? 'on' : ''} onClick={() => setTab('scrap')}>スクラップ<span className="count">{scraps.length}</span></button>
           <button type="button" role="tab" aria-selected={tab === 'members'} className={tab === 'members' ? 'on' : ''} onClick={() => setTab('members')}>メンバーと権限<span className="count">{parseMembers(pj['メンバー']).length}</span></button>
         </div>
@@ -206,6 +212,7 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
               })}
           </div>
         )}
+        {tab === 'teams' && <ProjectTeams data={data} setData={setData} pj={pj} me={me.userId} edit={edit} toast={toast} go={go} />}
         {tab === 'scrap' && (
           <div className="detail-body">
             {scraps.length === 0 ? <p className="muted small">このプロジェクトに紐づいたスクラップはありません。スクラップの画面で、プロジェクトを選ぶと紐づきます。</p>

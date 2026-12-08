@@ -79,7 +79,7 @@ export default function Scrap({ data, setData, me, toast, go }: PageProps) {
           return (
             <article key={id} className={`note-card scrap-card c-${s['色'] || 'none'}`}>
               <button type="button" className="sc-open" onClick={() => setEdit(id)} aria-label={`${s['タイトル']}を開く`}>
-                <span className="nc-top"><span className="tag">{s['種類'] === 'URL' ? 'Web' : '本文'}</span><b className="ellipsis">{s['タイトル'] || '無題'}</b>{Number(s['ピン']) === 1 && <span aria-label="ピン留め">📌</span>}</span>
+                <span className="nc-top"><span className="tag">{s['種類'] === 'URL' ? 'Web' : s['種類'] === 'Teams' ? 'Teams' : '本文'}</span><b className="ellipsis">{s['タイトル'] || '無題'}</b>{Number(s['ピン']) === 1 && <span aria-label="ピン留め">📌</span>}</span>
                 <span className="muted small ellipsis">{s['サイト'] || s['出どころ'] || ''}</span>
                 <span className="nc-body">{s['要約'] || (s['URL'] ? String(s['URL']) : '')}</span>
                 {s['メモ'] ? <span className="sc-memo small">✎ {s['メモ']}</span> : null}

@@ -442,12 +442,12 @@ export const projectName = (d: DemoData, id: unknown) => String(projectOf(d, Str
 
 export type ProjectForm = { 機種: string; コード: string; プロジェクト名: string; 開始: string; 終了: string };
 /** 新規プロジェクト：誰でも作れる。作った人がそのプロジェクトの管理者になる */
-export function createProject(src: DemoData, f: ProjectForm, members: Member[], user: string): { data: DemoData; id: string } {
+export function createProject(src: DemoData, f: ProjectForm, members: Member[], user: string, teams: { team: string; channel: string } = { team: '', channel: '' }): { data: DemoData; id: string } {
   const d = clone(src);
   const max = Math.max(0, ...sheet(d, 'プロジェクト').map((p) => Number(String(p['プロジェクトID']).replace(/\D/g, '')) || 0));
   const id = `P-${String(max + 1).padStart(4, '0')}`;
   const list: Member[] = [{ user, perm: '管理者' }, ...members.filter((m) => m.user !== user)];
-  d['プロジェクト'] = [...sheet(d, 'プロジェクト'), { プロジェクトID: id, ...f, 管理者: user, メンバー: formatMembers(list), TOPアセンブリ: '', 状態: '進行中', 作成日時: now() }];
+  d['プロジェクト'] = [...sheet(d, 'プロジェクト'), { プロジェクトID: id, ...f, 管理者: user, メンバー: formatMembers(list), TOPアセンブリ: '', TeamsチームID: teams.team, TeamsチャネルID: teams.channel, 状態: '進行中', 作成日時: now() }];
   // ドキュメントのひな形フォルダ（v0.9.3）
   for (const name of DEFAULT_DOC_FOLDERS) addDocFolderTo(d, id, name, user);
   return { data: d, id };
@@ -508,7 +508,7 @@ export const SAMPLE_PAGES: Record<string, { タイトル: string; サイト: str
 };
 export const SAMPLE_URL = Object.keys(SAMPLE_PAGES)[0];
 
-export type ScrapDraft = { 種類: 'URL' | '本文'; タイトル: string; URL: string; サイト: string; 要約: string; 出どころ: string };
+export type ScrapDraft = { 種類: 'URL' | '本文' | 'Teams'; タイトル: string; URL: string; サイト: string; 要約: string; 出どころ: string };
 /** 貼られた文字から、URLか本文かを見分けてカードの中身を作る */
 export function parsePaste(text: string): ScrapDraft {
   const t = text.trim();
@@ -598,3 +598,33 @@ export function addDocFolder(src: DemoData, pid: string, path: string, user: str
 }
 /** シートの中身（タブ区切り・改行区切り）を表にする */
 export const parseGrid = (v: unknown) => String(v ?? '').split('\n').filter(Boolean).map((l) => l.split('\t'));
+
+
+// ---- Teams（v0.9.5）：プロジェクトにTeamsのチャネルを紐づける。デモはTeamsにつながず、見本の投稿を出す ----
+export const teamsTeams = (d: DemoData) => {
+  const seen = new Map<string, string>();
+  for (const r of sheet(d, 'Teams_チャネル')) if (!seen.has(String(r['チームID']))) seen.set(String(r['チームID']), String(r['チーム名']));
+  return [...seen].map(([id, name]) => ({ id, name }));
+};
+export const teamsChannels = (d: DemoData, team: string) => sheet(d, 'Teams_チャネル').filter((r) => r['チームID'] === team);
+export const teamsChannelOf = (d: DemoData, channel: unknown) => sheet(d, 'Teams_チャネル').find((r) => r['チャネルID'] === channel);
+export function setProjectTeams(src: DemoData, pid: string, team: string, channel: string): DemoData {
+  const d = clone(src);
+  const p = projectOf(d, pid);
+  if (p) { p['TeamsチームID'] = team; p['TeamsチャネルID'] = channel; }
+  return d;
+}
+/** チャネルの投稿（または返信）をスクラップにする。プロジェクトに紐づけ、元の投稿へのリンクを残す */
+export function teamsPostToScrap(src: DemoData, postId: string, pid: string, user: string): { data: DemoData; id: string } {
+  const p = sheet(src, 'Teams_投稿').find((r) => r['投稿ID'] === postId);
+  if (!p) return { data: src, id: '' };
+  const ch = teamsChannelOf(src, p['チャネルID']);
+  const body = String(p['本文'] ?? '');
+  const first = body.split(/[。\n]/)[0];
+  const title = first.length > 40 ? `${first.slice(0, 40)}…` : first;
+  const who = sheet(src, 'ユーザ').find((u) => u['ユーザID'] === p['投稿者'])?.['氏名'] ?? p['投稿者'];
+  const r = addScrap(src, { 種類: 'Teams', タイトル: title, URL: String(p['URL'] ?? ''), サイト: `Teams：${ch?.['チーム名'] ?? ''} ＞ ${ch?.['チャネル名'] ?? ''}`, 要約: body, 出どころ: `投稿: ${who}（${p['日時']}）` }, user);
+  const s = sheet(r.data, 'スクラップ').find((x) => x['スクラップID'] === r.id);
+  if (s) { s['プロジェクト'] = pid; s['元投稿ID'] = postId; }
+  return r;
+}
