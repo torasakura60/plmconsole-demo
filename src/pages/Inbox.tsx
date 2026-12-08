@@ -1,9 +1,12 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { DEMO_REQUEST } from '../guide';
 import { approvalRecords, approve, cadOf, currentApprovers, requestSteps, sendBack, sheet, userName } from '../store';
-import Viewer, { ViewFormat } from '../viewer/Viewer';
+import type { ViewFormat } from '../viewer/Viewer';
 import { PageProps } from './types';
 import { CadBadge, StatusPill } from './Work';
+
+// 3Dビューワ（three.js）は大きいので、承認待ちの画面を開いたときだけ読み込む
+const Viewer = lazy(() => import('../viewer/Viewer'));
 
 export default function Inbox({ data, setData, me, hl, toast, mark }: PageProps) {
   const reqs = sheet(data, '承認依頼');
@@ -118,7 +121,9 @@ export default function Inbox({ data, setData, me, hl, toast, mark }: PageProps)
         </div>
 
         {tab === 'view' && c && (
-          <Viewer row={{ ...c, 版: req['版'] }} format={format} onFormat={setFormat} onLook={() => mark(`view:${id}`)} segClass={id === DEMO_REQUEST ? hl('viewer') : ''} />
+          <Suspense fallback={<div className="muted empty">ビューワを読み込んでいます…</div>}>
+            <Viewer row={{ ...c, 版: req['版'] }} format={format} onFormat={setFormat} onLook={() => mark(`view:${id}`)} segClass={id === DEMO_REQUEST ? hl('viewer') : ''} />
+          </Suspense>
         )}
         {tab === 'hist' && (
           <div className="detail-body">

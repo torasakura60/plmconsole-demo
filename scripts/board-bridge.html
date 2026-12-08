@@ -1,0 +1,63 @@
+<script>
+/* ===== PLMconsole 操作デモ用のつなぎ（スケジュールボード本体には手を入れない） =====
+   ・予定のデータは親画面（PLMconsole）から受け取り、変更は親画面へ返す。ブラウザには保存しない
+   ・ファイルを開く／保存する画面はデモでは使わないので隠す
+   ・選んだ項目（バー）を親画面に知らせ、CADデータやnoteとの紐づけを親画面で表示する */
+(function () {
+  document.documentElement.dataset.theme = 'light';
+  const css = document.createElement('style');
+  css.textContent = '.bar .file,[data-scr="file"],#themeSeg{display:none!important}';
+  document.head.appendChild(css);
+  const SHEETS = ['一覧', '設定', '非稼働日', '項目マスタ', 'ステータスマスタ'];
+  let loading = false, timer = 0, lastSel = null;
+  const post = (m) => parent.postMessage(Object.assign({ src: 'schedule-board' }, m), '*');
+
+  window.addEventListener('message', (e) => {
+    const m = e.data || {};
+    if (m.dst !== 'schedule-board') return;
+    if (m.type === 'load') {
+      loading = true;
+      try {
+        const wb = XLSX.utils.book_new();
+        for (const n of SHEETS) if (m.sheets && m.sheets[n] && m.sheets[n].length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(m.sheets[n]), n);
+        const R = readListExcel(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }));
+        applyState(R.state);
+        CUR = { name: 'PLM_Demo.xlsx', handle: null, mod: 0, extra: [] };
+        isDirty = false; syncNoout(); info();
+        document.querySelector('[data-scr="gantt"]').click();
+      } catch (err) { post({ type: 'error', message: String((err && err.message) || err) }); }
+      loading = false;
+    }
+    if (m.type === 'select' && m.id) {
+      S.ui.sel = m.id; document.querySelector('[data-scr="gantt"]').click(); renderGantt();
+      const el = document.querySelector('[data-bar="' + m.id + '"]');
+      if (el) el.scrollIntoView({ block: 'center', inline: 'center' });
+    }
+  });
+
+  const original = dirty;
+  dirty = function () {
+    original.apply(this, arguments);
+    if (loading) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const wb = XLSX.read(workbookBytes(), { type: 'array' });
+      const sheets = {};
+      for (const n of SHEETS) sheets[n] = wb.Sheets[n] ? XLSX.utils.sheet_to_json(wb.Sheets[n], { defval: '' }) : [];
+      isDirty = false;
+      post({ type: 'save', sheets });
+    }, 400);
+  };
+
+  setInterval(() => {
+    const id = S.ui.sel || '';
+    if (id === lastSel) return;
+    lastSel = id;
+    const b = S.bars.find((x) => x.id === id) || S.pend.find((x) => x.id === id);
+    const r = b && S.rows.find((x) => x.id === b.row);
+    post({ type: 'select', id, label: b ? b.label : '', row: r ? r.name : '', cat: b ? cat(b.cat).name : '', s: b && b.s != null ? ISO(b.s) : '', e: b && b.e != null ? ISO(b.e) : '' });
+  }, 250);
+
+  post({ type: 'ready' });
+})();
+</script>
