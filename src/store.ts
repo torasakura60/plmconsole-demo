@@ -2,7 +2,8 @@
 import { DemoData, Row } from './data';
 
 export const TOP_FILE = 'FS_FRONT_SUSPENSION.CATProduct';
-export const FS_FOLDER = '全社/製品開発/フロントサスペンション';
+/** 見本のプロジェクト（フロントサスペンション開発）。一般ユーザーの登録先 */
+export const FS_PROJECT = 'P-0002';
 
 export function now() {
   const d = new Date();
@@ -49,20 +50,41 @@ function addVersion(d: DemoData, file: string, ver: number, kb: number) {
   d['版履歴'] = [...sheet(d, '版履歴'), { ファイル名: file, 版: ver, 区分: '通常', 登録日: now().slice(0, 10), サイズKB: kb }];
 }
 
-/** 新規チェックイン：アセンブリを構成ごと登録する */
-export function registerAssembly(src: DemoData, top: string, user: string, keepAsReference: boolean): DemoData {
+export const isCommon = (c: Row | undefined) => Number(c?.['共通部品'] ?? 0) === 1;
+
+export type UploadItem = { file: string; item: Row | undefined; state: '新規' | '共通部品（参照）' | '登録済み' };
+/** アップロード対象：アセンブリの子もすべて。共通部品と登録済みのファイルは登録し直さない */
+export function uploadPlan(d: DemoData, top: string): UploadItem[] {
+  return descendants(d, top).map((file) => {
+    const c = cadOf(d, file);
+    return { file, item: c ?? localOf(d, file), state: !c ? '新規' : isCommon(c) ? '共通部品（参照）' : '登録済み' };
+  });
+}
+
+/** 新規チェックイン：アセンブリを構成ごと、プロジェクトに登録する。共通部品は参照するだけ */
+export function registerAssembly(src: DemoData, top: string, user: string, keepAsReference: boolean, projectId = FS_PROJECT): DemoData {
   const d = clone(src);
+  const pj = projectOf(d, projectId);
   const files = descendants(d, top).filter((f) => !cadOf(d, f));
   const t = now();
   for (const f of files) {
     const l = localOf(d, f);
     if (!l) continue;
-    d['CADデータ'].push({ ファイル名: f, 品名: l['品名'], CAD: l['CAD'], 区分: l['区分'], 品番: l['品番'], 版: 1, 状態: '登録済', フォルダ: FS_FOLDER, 登録者: user, 登録日: t.slice(0, 10) });
+    d['CADデータ'].push({ ファイル名: f, 品名: l['品名'], CAD: l['CAD'], 区分: l['区分'], 品番: l['品番'], 版: 1, 状態: '登録済', フォルダ: String(pj?.['プロジェクト名'] ?? ''), プロジェクト: projectId, 共通部品: 0, 登録者: user, 登録日: t.slice(0, 10) });
     history(d, f, 1, '新規チェックイン', user);
     addVersion(d, f, 1, Number(l['サイズKB'] ?? 0));
     if (keepAsReference) d['取出'] = [...sheet(d, '取出'), { ファイル名: f, 版: 1, 取出方法: '参照取出', 取出者: user, 取出日時: t, 同期: '未判定' }];
   }
+  if (pj && !pj['TOPアセンブリ']) pj['TOPアセンブリ'] = top;
   return d;
+}
+
+/** 設計者のアップロード：プロジェクトに登録し、同時にEBOMも作る */
+export function uploadToProject(src: DemoData, projectId: string, top: string, user: string): DemoData {
+  const d = registerAssembly(src, top, user, false, projectId);
+  const pj = projectOf(d, projectId);
+  if (pj) pj['TOPアセンブリ'] = top;
+  return sheet(d, 'EBOM').some((r) => r['製品'] === top) ? d : buildEbom(d, top, user);
 }
 
 export function checkout(src: DemoData, file: string, user: string): DemoData {
@@ -297,13 +319,6 @@ export function setSetting(src: DemoData, key: string, value: string): DemoData 
   return d;
 }
 
-/** フォルダの権限：上のフォルダから引き継いだ設定も返す */
-export function folderPerms(d: DemoData, folder: string) {
-  const own = sheet(d, '権限').filter((r) => r['フォルダ'] === folder);
-  const inherited = sheet(d, '権限').filter((r) => folder.startsWith(`${r['フォルダ']}/`) && !own.some((o) => o['対象'] === r['対象']));
-  return { own, inherited };
-}
-
 // ---- note（段階5） ----
 
 export type Access = 'owner' | '編集' | '参照' | null;
@@ -400,4 +415,79 @@ export function syncEbom(src: DemoData, top: string) {
 export function ebomTops(d: DemoData) {
   const childSet = new Set(sheet(d, '構成').filter((r) => r['親ファイル']).map((r) => String(r['子ファイル'])));
   return [...new Set(sheet(d, '構成').map((r) => String(r['親ファイル'])).filter((f) => f && !childSet.has(f)))];
+}
+
+// ---- プロジェクト（段階6・設計書 v0.8） ----
+
+export type Perm = '管理者' | '編集' | '参照';
+export type Member = { user: string; perm: Perm };
+export const PERMS: Perm[] = ['管理者', '編集', '参照'];
+
+export const projectOf = (d: DemoData, id: string) => sheet(d, 'プロジェクト').find((p) => p['プロジェクトID'] === id);
+export function parseMembers(v: unknown): Member[] {
+  return String(v ?? '').split(',').filter(Boolean).map((x) => {
+    const [user, perm] = x.split(':');
+    return { user, perm: (PERMS as string[]).includes(perm) ? (perm as Perm) : '参照' };
+  });
+}
+export const formatMembers = (list: Member[]) => list.map((m) => `${m.user}:${m.perm}`).join(',');
+export const projectPerm = (p: Row | undefined, user: string): Perm | null => (p ? parseMembers(p['メンバー']).find((m) => m.user === user)?.perm ?? null : null);
+
+/** 見られるプロジェクト：メンバーになっているもの。システム管理者はすべて */
+export function visibleProjects(d: DemoData, user: string) {
+  const admin = sheet(d, 'ユーザ').find((u) => u['ユーザID'] === user)?.['権限セット'] === 'システム管理者';
+  return sheet(d, 'プロジェクト').filter((p) => admin || projectPerm(p, user));
+}
+export const projectName = (d: DemoData, id: unknown) => String(projectOf(d, String(id ?? ''))?.['プロジェクト名'] ?? '');
+
+export type ProjectForm = { 機種: string; コード: string; プロジェクト名: string; 開始: string; 終了: string };
+/** 新規プロジェクト：誰でも作れる。作った人がそのプロジェクトの管理者になる */
+export function createProject(src: DemoData, f: ProjectForm, members: Member[], user: string): { data: DemoData; id: string } {
+  const d = clone(src);
+  const max = Math.max(0, ...sheet(d, 'プロジェクト').map((p) => Number(String(p['プロジェクトID']).replace(/\D/g, '')) || 0));
+  const id = `P-${String(max + 1).padStart(4, '0')}`;
+  const list: Member[] = [{ user, perm: '管理者' }, ...members.filter((m) => m.user !== user)];
+  d['プロジェクト'] = [...sheet(d, 'プロジェクト'), { プロジェクトID: id, ...f, 管理者: user, メンバー: formatMembers(list), TOPアセンブリ: '', 状態: '進行中', 作成日時: now() }];
+  return { data: d, id };
+}
+
+export function setMembers(src: DemoData, id: string, members: Member[]): DemoData {
+  const d = clone(src);
+  const p = projectOf(d, id);
+  if (p) p['メンバー'] = formatMembers(members);
+  return d;
+}
+
+// ---- 共通部品 ----
+
+export const COMMON_ROUTE = '共通部品';
+
+/** 共通部品の新規登録を依頼する。承認されるまで「承認待ち」 */
+export function requestNewCommon(src: DemoData, f: { 品名: string; 品番: string; CAD: string; ファイル名: string }, comment: string, user: string): DemoData {
+  const d = clone(src);
+  d['CADデータ'] = [...sheet(d, 'CADデータ'), { ファイル名: f.ファイル名, 品名: f.品名, CAD: f.CAD, 区分: 'STD', 品番: f.品番, 版: 1, 状態: '登録済', フォルダ: '共通部品', プロジェクト: '', 共通部品: 1, 登録者: user, 登録日: now().slice(0, 10) }];
+  history(d, f.ファイル名, 1, '共通部品の新規登録', user);
+  addVersion(d, f.ファイル名, 1, 40);
+  return requestApproval(d, f.ファイル名, COMMON_ROUTE, [], `【共通部品の新規登録】${comment}`, user);
+}
+
+/** 共通部品の変更を依頼する。版を1つ上げて承認待ちにする */
+export function requestCommonChange(src: DemoData, file: string, comment: string, user: string): DemoData {
+  const d = clone(src);
+  const c = cadOf(d, file);
+  if (!c) return src;
+  const ver = Number(c['版']) + 1;
+  c['版'] = ver;
+  history(d, file, ver, '共通部品の変更', user);
+  addVersion(d, file, ver, 40);
+  return requestApproval(d, file, COMMON_ROUTE, [], `【共通部品の変更】${comment}`, user);
+}
+
+/** スケジュール：プロジェクトごとの行 */
+export const scheduleRows = (d: DemoData, id: string) => sheet(d, 'PJ_一覧').filter((r) => r['プロジェクトID'] === id);
+export function setScheduleRows(src: DemoData, id: string, rows: Row[], others: Record<string, Row[]>): DemoData {
+  const d = clone(src);
+  d['PJ_一覧'] = [...sheet(d, 'PJ_一覧').filter((r) => r['プロジェクトID'] !== id), ...rows.map((r) => ({ プロジェクトID: id, ...r }))];
+  for (const [k, v] of Object.entries(others)) d[k] = v.map((r) => ({ ...r }));
+  return d;
 }

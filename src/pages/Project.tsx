@@ -1,8 +1,8 @@
 // プロジェクト管理：ユーザーのスケジュールボードをそのまま組み込み、バーとCADデータ・noteを紐づける
 import { useEffect, useRef, useState } from 'react';
 import { Row } from '../data';
-import { openNoteLater } from '../nav';
-import { addRow, cadOf, noteAccess, removeRows, setSheets, sheet } from '../store';
+import { clearPendingProject, openNoteLater, peekPendingProject } from '../nav';
+import { addRow, cadOf, FS_PROJECT, noteAccess, projectOf, removeRows, scheduleRows, setScheduleRows, sheet, visibleProjects } from '../store';
 import { PageProps } from './types';
 import { CadBadge, StatusPill } from './Work';
 
@@ -17,8 +17,24 @@ export default function Project({ data, setData, me, toast, go }: PageProps) {
   const [ready, setReady] = useState(false);
   const [sel, setSel] = useState<Sel | null>(null);
   const [error, setError] = useState('');
+  const projects = visibleProjects(data, me.userId);
+  const [pid, setPid] = useState(() => {
+    const p = peekPendingProject(); clearPendingProject();
+    return p || String((projects.find((x) => x['プロジェクトID'] === FS_PROJECT) ?? projects[0])?.['プロジェクトID'] ?? '');
+  });
+  const pidRef = useRef(pid);
+  pidRef.current = pid;
+  const pj = projectOf(data, pid);
 
-  const boardSheets = (d: typeof data) => Object.fromEntries(BOARD_SHEETS.map((n) => [n, sheet(d, `PJ_${n}`)]));
+  // ボードにはそのプロジェクトの行だけを渡す。プロジェクト名もボードの見出しに出す
+  const strip = (rows: Row[]) => rows.map(({ プロジェクトID: _omit, ...r }) => r); // eslint-disable-line @typescript-eslint/no-unused-vars
+  const boardSheets = (d: typeof data) => {
+    const p = projectOf(d, pidRef.current);
+    let rows = strip(scheduleRows(d, pidRef.current));
+    if (!rows.length && p) rows = [{ スケジュールID: 'R1', 親スケジュールID: '', 種別: '見出し', 担当: '', 対象名: String(p['プロジェクト名']), Status: '' }];
+    const set = sheet(d, 'PJ_設定').map((r) => (r['項目'] === 'プロジェクト名' && p ? { ...r, 値: String(p['プロジェクト名']) } : r.項目 === 'プロジェクト開始日' && p ? { ...r, 値: String(p['開始']) } : r));
+    return { 一覧: rows, 設定: set, ...Object.fromEntries(BOARD_SHEETS.slice(2).map((n) => [n, sheet(d, `PJ_${n}`)])) };
+  };
   const send = (m: object) => frame.current?.contentWindow?.postMessage({ dst: 'schedule-board', ...m }, '*');
 
   useEffect(() => {
@@ -29,9 +45,12 @@ export default function Project({ data, setData, me, toast, go }: PageProps) {
       if (m.type === 'error') setError(m.message);
       if (m.type === 'select') setSel(m.id ? m : null);
       if (m.type === 'save') {
-        const patch = Object.fromEntries(Object.entries(m.sheets as Record<string, Row[]>).map(([k, v]) => [`PJ_${k}`, v]));
-        lastJson.current = JSON.stringify(patch['PJ_一覧']);
-        setData(setSheets(latest.current, patch));
+        const sh = m.sheets as Record<string, Row[]>;
+        // 設定はプロジェクト名を差し込んで渡しているので戻さない（共通のまま）
+        const others = Object.fromEntries(BOARD_SHEETS.slice(2).filter((n) => sh[n]).map((n) => [`PJ_${n}`, sh[n]]));
+        const next = setScheduleRows(latest.current, pidRef.current, strip(sh['一覧'] ?? []), others);
+        lastJson.current = pidRef.current + JSON.stringify(scheduleRows(next, pidRef.current));
+        setData(next);
       }
     };
     window.addEventListener('message', onMsg);
@@ -39,7 +58,7 @@ export default function Project({ data, setData, me, toast, go }: PageProps) {
   }, [setData]);
 
   // ボードに予定を渡す。ボードで変えたもの以外（リセットやExcel読み込み）で変わったときも渡し直す
-  const json = JSON.stringify(sheet(data, 'PJ_一覧'));
+  const json = pid + JSON.stringify(scheduleRows(data, pid));
   useEffect(() => {
     if (!ready || json === lastJson.current) return;
     lastJson.current = json;
@@ -48,7 +67,8 @@ export default function Project({ data, setData, me, toast, go }: PageProps) {
 
   const links = sel ? sheet(data, 'PJ_紐づけ').filter((l) => l['項目ID'] === sel.id) : [];
   const notes = sheet(data, 'ノート').filter((n) => noteAccess(n, me.userId) && Number(n['アーカイブ']) !== 1);
-  const allLinks = sheet(data, 'PJ_紐づけ');
+  const mineIds = new Set(scheduleRows(data, pid).map((r) => String(r['項目ID'] ?? '')));
+  const allLinks = sheet(data, 'PJ_紐づけ').filter((l) => mineIds.has(String(l['項目ID'])));
   const add = (kind: 'CAD' | 'note', target: string) => {
     if (!sel || !target) return;
     setData(addRow(data, 'PJ_紐づけ', { 項目ID: sel.id, 種類: kind, 対象: target }));
@@ -57,7 +77,17 @@ export default function Project({ data, setData, me, toast, go }: PageProps) {
 
   return (
     <div className="page">
-      <div className="page-title"><h1>プロジェクト管理</h1><span className="muted">スケジュールボードで日程を組み、バー（項目）にCADデータやnoteを紐づけます</span></div>
+      <div className="page-title">
+        <h1>スケジュール</h1><span className="muted">プロジェクトの中の日程を組み、バー（項目）にCADデータやnoteを紐づけます</span>
+        <span className="grow" />
+        <span className="row nowrap">
+          <label htmlFor="sch-pj" className="small">プロジェクト</label>
+          <select id="sch-pj" className="input sm" value={pid} onChange={(e) => { setSel(null); setPid(e.target.value); }}>
+            {projects.map((p) => <option key={String(p['プロジェクトID'])} value={String(p['プロジェクトID'])}>{p['プロジェクト名']}（{p['機種']}）</option>)}
+          </select>
+        </span>
+      </div>
+      {!pj && <p className="muted">参加しているプロジェクトがありません。</p>}
       {error && <p className="error" role="alert">スケジュールの読み込みでエラー：{error}</p>}
       <div className="split project">
         <section className="panel board-panel" aria-label="スケジュールボード">

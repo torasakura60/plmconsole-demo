@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { currentStep } from './guide';
-import { CadMaster, FolderAuth, Retention, Users, Wf } from './pages/Admin';
+import { CadMaster, Retention, Users, Wf } from './pages/Admin';
+import Common from './pages/Common';
+import Projects, { ProjectMembers } from './pages/Projects';
 import Bom from './pages/Bom';
 import Inbox from './pages/Inbox';
 import Note from './pages/Note';
@@ -90,7 +92,7 @@ function Home(p: {
           {SCENARIOS.map((s) => (
             <article key={s.id} className={`card role-${s.id}`}>
               <div className="card-head">
-                <span className="role-icon"><Icon name={s.id === 'user' ? 'pen' : s.id === 'approver' ? 'check' : 'gear'} size={24} /></span>
+                <span className="role-icon"><Icon name={s.id === 'designer' ? 'cube' : s.id === 'user' ? 'pen' : s.id === 'approver' ? 'check' : 'gear'} size={24} /></span>
                 <div>
                   <h2>{s.title}</h2>
                   <span className="muted">{s.person}（{s.dept}）として操作</span>
@@ -105,7 +107,7 @@ function Home(p: {
           ))}
         </section>
 
-        <p className="muted small">3つのシナリオはデータを共有します。一般ユーザーで出した承認依頼は、承認者のシナリオに届きます。</p>
+        <p className="muted small">4つのシナリオはデータを共有します。一般ユーザーで出した承認依頼や共通部品の依頼は、承認者のシナリオに届きます。</p>
       </main>
     </div>
   );
@@ -163,7 +165,9 @@ function Shell(p: { scenario: Scenario; data: DemoData; setData: (d: DemoData) =
             : current.id === 'users' ? <Users {...props} />
             : current.id === 'wf' ? <Wf {...props} />
             : current.id === 'retention' ? <Retention {...props} />
-            : current.id === 'folderAuth' ? <FolderAuth {...props} />
+            : current.id === 'members' ? <ProjectMembers {...props} />
+            : current.id === 'projects' ? <Projects key={`${s.id}`} {...props} />
+            : current.id === 'common' ? <Common {...props} />
             : current.id === 'cadMaster' ? <CadMaster {...props} />
             : current.id === 'note' ? <Note {...props} />
             : current.id === 'project' ? <Project {...props} />
@@ -223,9 +227,10 @@ function Placeholder({ title, stage }: { title: string; stage: number }) {
 }
 
 const DONE_NOTE: Record<RoleId, string> = {
+  designer: 'EBOMの品目や属性はBOMエディターで直せます。「スケジュール」ではこのプロジェクトの日程を組めます。共通部品の画面から、新しい共通部品の登録を依頼することもできます。',
   user: '「シナリオを変える」から承認者を選ぶと、いま出した承認依頼が届いています。',
   approver: '一般ユーザーのシナリオで出した依頼も、承認待ちに届きます。管理者のシナリオでは、承認者やルートの設定を変えられます。',
-  admin: '承認者のシナリオで依頼を開くと、CADマスタで決めた表示形式でビューワが開きます。一般ユーザーが量産移行ルートを選ぶと、追加した第3段まで自動で入ります。',
+  admin: '承認者のシナリオで依頼を開くと、CADマスタで決めた表示形式でビューワが開きます。一般ユーザーが量産移行ルートを選ぶと、追加した第3段まで自動で入ります。製造 四郎はフロントサスペンション開発のデータを参照できるようになりました。',
 };
 
 function Guide({ scenario, guide, page, go }: { scenario: Scenario; guide: ReturnType<typeof currentStep>; page: string; go: (p: string) => void }) {

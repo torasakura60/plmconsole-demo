@@ -1,7 +1,7 @@
 // 管理者の画面：ユーザ管理・WFマネージャー・旧版保存ルール・フォルダ権限・CADマスタ
 import { Fragment, useState } from 'react';
 import { Row } from '../data';
-import { addRow, allRouteNames, allRouteRows, folderPerms, info, isApprover, prune, pruneTargets, removeRows, setSetting, sheet, updateRow, userName } from '../store';
+import { addRow, allRouteNames, allRouteRows, info, isApprover, prune, pruneTargets, removeRows, setSetting, sheet, updateRow, userName } from '../store';
 import { PageProps } from './types';
 import { CadBadge } from './Work';
 
@@ -204,74 +204,6 @@ export function Retention({ data, setData, me, hl, toast }: PageProps) {
         </div>
         {files.length > shown.length && <p className="muted small pad">ほか {files.length - shown.length} ファイルは版が少ないため省略しています。</p>}
       </section>
-    </div>
-  );
-}
-
-export const TARGET_FOLDER = '全社/製品開発/搬送ユニット';
-const PERMS = ['参照', '編集', '管理'];
-
-export function FolderAuth({ data, setData, hl, toast }: PageProps) {
-  const folders = sheet(data, 'フォルダ').map((r) => String(r['パス']));
-  const [sel, setSel] = useState(folders[1] ?? folders[0]);
-  const [who, setWho] = useState('製造部');
-  const [perm, setPerm] = useState('参照');
-  const depts = ['全社員', ...new Set(sheet(data, 'ユーザ').map((u) => String(u['部門'])))];
-  const { own, inherited } = folderPerms(data, sel);
-  const isSel = sel === TARGET_FOLDER;
-  const match = (t: unknown) => (r: Row) => r['フォルダ'] === sel && r['対象'] === t;
-
-  return (
-    <div className="page">
-      <div className="page-title"><h1>フォルダ権限</h1><span className="muted">上のフォルダの設定は下のフォルダに引き継がれます。フォルダごとに追加・上書きできます</span></div>
-      <div className="split">
-        <section className="panel route-list" aria-label="フォルダ">
-          <div className="panel-head"><b>フォルダ</b></div>
-          <ul className="plain-list">
-            {folders.map((f) => {
-              const depth = f.split('/').length - 1;
-              return (
-                <li key={f}><button type="button" className={`pick${f === sel ? ' sel' : ''} ${f === TARGET_FOLDER && !isSel ? hl('perm') : ''}`} style={{ paddingLeft: 12 + depth * 16 }} onClick={() => setSel(f)}>
-                  <span>{f.split('/').pop()}</span><span className="muted small">{sheet(data, '権限').filter((r) => r['フォルダ'] === f).length || ''}</span>
-                </button></li>
-              );
-            })}
-          </ul>
-        </section>
-        <section className="panel grow-2" aria-label="権限">
-          <div className="panel-head"><b className="break">{sel}</b></div>
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>対象</th><th>権限</th><th>設定元</th><th /></tr></thead>
-              <tbody>
-                {own.map((r) => (
-                  <tr key={String(r['対象'])}>
-                    <td>{r['対象']}</td>
-                    <td><select className="input sm" aria-label={`${r['対象']}の権限`} value={String(r['権限'])} onChange={(e) => { setData(updateRow(data, '権限', match(r['対象']), { 権限: e.target.value })); toast(`${r['対象']} を「${e.target.value}」にしました`); }}>{PERMS.map((p) => <option key={p}>{p}</option>)}</select></td>
-                    <td className="muted small">このフォルダ</td>
-                    <td><button type="button" className="btn sm ghost" onClick={() => { setData(removeRows(data, '権限', match(r['対象']))); toast(`${r['対象']} の設定を外しました`); }}>外す</button></td>
-                  </tr>
-                ))}
-                {inherited.map((r) => (
-                  <tr key={`${r['フォルダ']}-${r['対象']}`} className="off">
-                    <td>{r['対象']}</td><td>{r['権限']}</td><td className="muted small">{String(r['フォルダ']).split('/').pop()} から引き継ぎ</td><td />
-                  </tr>
-                ))}
-                {own.length + inherited.length === 0 && <tr><td colSpan={4} className="muted empty">設定はありません。</td></tr>}
-              </tbody>
-            </table>
-          </div>
-          <div className="row wrap pad">
-            <select className="input sm" aria-label="追加する対象" value={who} onChange={(e) => setWho(e.target.value)}>{depts.map((d) => <option key={d}>{d}</option>)}</select>
-            <select className="input sm" aria-label="追加する権限" value={perm} onChange={(e) => setPerm(e.target.value)}>{PERMS.map((p) => <option key={p}>{p}</option>)}</select>
-            <button type="button" className={`btn sm primary ${isSel ? hl('perm') : ''}`} disabled={own.some((r) => r['対象'] === who)} onClick={() => {
-              setData(addRow(data, '権限', { フォルダ: sel, 対象: who, 権限: perm }));
-              toast(`${sel.split('/').pop()} に ${who}（${perm}）を追加しました`);
-            }}>このフォルダに追加</button>
-            {own.some((r) => r['対象'] === who) && <span className="muted small">{who} はこのフォルダに設定済みです</span>}
-          </div>
-        </section>
-      </div>
     </div>
   );
 }

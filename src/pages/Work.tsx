@@ -1,7 +1,7 @@
 import { DragEvent, useMemo, useState } from 'react';
 import { DemoData } from '../data';
 import { Icon } from '../Icon';
-import { cadOf, cancelCheckout, checkin, checkoutOf, refreshLatest, deleteLocally, descendants, editLocally, FS_FOLDER, info, registerAssembly, sheet, sync, TOP_FILE } from '../store';
+import { cadOf, cancelCheckout, checkin, checkoutOf, refreshLatest, deleteLocally, descendants, editLocally, FS_PROJECT, info, isCommon, projectPerm, registerAssembly, visibleProjects, sheet, sync, TOP_FILE } from '../store';
 import { PageProps } from './types';
 
 export function CadBadge({ cad }: { cad: unknown }) {
@@ -21,7 +21,7 @@ export default function Work({ data, setData, me, hl, toast }: PageProps) {
   const [dropOver, setDropOver] = useState(false);
   const [dialog, setDialog] = useState<string | null>(null);
 
-  const local = sheet(data, 'ローカルPC');
+  const local = sheet(data, 'ローカルPC').filter((r) => !r['所有者'] || r['所有者'] === me.userId);
   const shown = useMemo(() => {
     const f = filter.trim().toLowerCase();
     return f ? local.filter((r) => `${r['ファイル名']} ${r['品名']}`.toLowerCase().includes(f)) : local;
@@ -126,18 +126,24 @@ export default function Work({ data, setData, me, hl, toast }: PageProps) {
         </section>
       </div>
 
-      {dialog && <RegisterDialog data={data} top={dialog} onCancel={() => setDialog(null)} onOk={(keepRef) => {
-        const n = descendants(data, dialog).filter((f) => !cadOf(data, f)).length;
-        setData(registerAssembly(data, dialog, me.userId, keepRef)); setDialog(null);
-        toast(`${n} ファイルを構成ごと登録しました`);
+      {dialog && <RegisterDialog data={data} top={dialog} user={me.userId} onCancel={() => setDialog(null)} onOk={(keepRef, pid) => {
+        const all = descendants(data, dialog);
+        const n = all.filter((f) => !cadOf(data, f)).length;
+        const common = all.filter((f) => isCommon(cadOf(data, f))).length;
+        setData(registerAssembly(data, dialog, me.userId, keepRef, pid)); setDialog(null);
+        toast(`${n} ファイルを構成ごとプロジェクトに登録しました${common ? `（共通部品 ${common}点は参照）` : ''}`);
       }} hl={hl} />}
     </div>
   );
 }
 
-function RegisterDialog({ data, top, onCancel, onOk, hl }: { data: DemoData; top: string; onCancel: () => void; onOk: (keepRef: boolean) => void; hl: (t: string) => string }) {
+function RegisterDialog({ data, top, user, onCancel, onOk, hl }: { data: DemoData; top: string; user: string; onCancel: () => void; onOk: (keepRef: boolean, projectId: string) => void; hl: (t: string) => string }) {
   const [keepRef, setKeepRef] = useState(true);
-  const files = descendants(data, top).filter((f) => !cadOf(data, f));
+  const targets = visibleProjects(data, user).filter((p) => { const r = projectPerm(p, user); return r === '管理者' || r === '編集'; });
+  const [pid, setPid] = useState(targets.some((p) => p['プロジェクトID'] === FS_PROJECT) ? FS_PROJECT : String(targets[0]?.['プロジェクトID'] ?? ''));
+  const all = descendants(data, top);
+  const files = all.filter((f) => !cadOf(data, f));
+  const common = all.filter((f) => isCommon(cadOf(data, f))).length;
   const local = sheet(data, 'ローカルPC');
   const byCad: Record<string, number> = {};
   for (const f of files) { const c = String(local.find((r) => r['ファイル名'] === f)?.['CAD'] ?? '-'); byCad[c] = (byCad[c] ?? 0) + 1; }
@@ -147,11 +153,15 @@ function RegisterDialog({ data, top, onCancel, onOk, hl }: { data: DemoData; top
       <div className="modal">
         <div className="modal-head"><h2 id="reg-title">データ登録（新規チェックイン）</h2></div>
         <div className="modal-body">
-          <p className="muted">{top} と下位の構成をまとめて登録します。</p>
+          <p className="muted">{top} と下位の構成をまとめて、プロジェクトに登録します。</p>
           <div className="kv">
             <span>登録するファイル</span><b className="mono">{files.length} 件</b>
             <span>CADの内訳</span><span>{Object.entries(byCad).map(([c, n]) => `${c} ${n}`).join('・')}</span>
-            <span>登録先フォルダ</span><span>{FS_FOLDER}</span>
+            <span>共通部品</span><span>{common} 点（登録し直さず参照します）</span>
+            <label htmlFor="reg-pj">登録先プロジェクト</label>
+            <select id="reg-pj" className="input sm" value={pid} onChange={(e) => setPid(e.target.value)}>
+              {targets.map((p) => <option key={String(p['プロジェクトID'])} value={String(p['プロジェクトID'])}>{p['プロジェクト名']}（{p['機種']}）</option>)}
+            </select>
           </div>
           {lv1.length > 0 && (
             <div className="mini-tree">
@@ -164,7 +174,7 @@ function RegisterDialog({ data, top, onCancel, onOk, hl }: { data: DemoData; top
         </div>
         <div className="modal-foot">
           <button type="button" className="btn" onClick={onCancel}>キャンセル</button>
-          <button type="button" className={`btn primary ${hl('register')}`} onClick={() => onOk(keepRef)}>チェックイン</button>
+          <button type="button" className={`btn primary ${hl('register')}`} disabled={!pid} onClick={() => onOk(keepRef, pid)}>チェックイン</button>
         </div>
       </div>
     </div>

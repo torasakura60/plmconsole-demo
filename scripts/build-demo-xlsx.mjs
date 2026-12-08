@@ -11,10 +11,22 @@ const seen = new Map();
 for (const [lv, file, name, cad, kind, pn] of rows) {
   if (!seen.has(file)) seen.set(file, { ファイル名: file, 品名: name, CAD: cad, 区分: kind, 品番: pn, 更新日時: '2026-12-01 09:12', サイズKB: 30 + ((file.length * 97) % 900), 存在: 1, 編集済: 0 });
 }
-const local = [...seen.values()];
+const local = [...seen.values()].map((r) => ({ ...r, 所有者: 'taro' }));
 const structure = rows.map(([lv, file, , , , , parent, qty]) => ({ 親ファイル: parent, 子ファイル: file, 員数: Number(qty), Lv: Number(lv) }));
 
+// 共通部品：ボルトなどの標準品はプロジェクトに関係なく登録済み（承認済）。アップロードでは登録し直さず参照する
+const stdFiles = local.filter((r) => r.区分 === 'STD');
+const commonCad = stdFiles.map((r) => ({ ファイル名: r.ファイル名, 品名: r.品名, CAD: r.CAD, 区分: r.区分, 品番: r.品番, 版: 1, 状態: '承認済', フォルダ: '共通部品', プロジェクト: '', 共通部品: 1, 登録者: 'ichiro', 登録日: '2026-06-01' }));
+
+// 設計者（saburo）のPC：派生機種 FS-750 のファイル。構成は同じで、標準品は共通部品をそのまま使う
+const to750 = (f) => (f && f.startsWith('FS_') ? f.replace(/^FS_/, 'FS750_') : f);
+const local750 = [...seen.values()].filter((r) => r.区分 !== 'STD').map((r) => ({ ...r, ファイル名: to750(r.ファイル名), 品番: String(r.品番).replace(/^FS-/, 'FS750-'), 更新日時: '2026-12-07 18:40', 所有者: 'saburo' }));
+const top750 = local750.find((r) => r.ファイル名 === 'FS750_FRONT_SUSPENSION.CATProduct');
+if (top750) top750.品名 = 'フロントサスペンション FS-750 総組';
+const structure750 = structure.map((r) => ({ ...r, 親ファイル: to750(r.親ファイル), 子ファイル: to750(r.子ファイル) }));
+
 const users = [
+  { ユーザID: 'saburo', 氏名: '設計 三郎', 部門: '設計一部', 権限セット: '一般設計者', 承認者フラグ: 0, 有効: 1 },
   { ユーザID: 'taro', 氏名: '設計 太郎', 部門: '設計一部', 権限セット: '一般設計者', 承認者フラグ: 0, 有効: 1 },
   { ユーザID: 'hanako', 氏名: '承認 花子', 部門: '設計一部', 権限セット: '設計承認者', 承認者フラグ: 1, 有効: 1 },
   { ユーザID: 'jiro', 氏名: '品証 次郎', 部門: '品質保証部', 権限セット: '設計承認者', 承認者フラグ: 1, 有効: 1 },
@@ -28,6 +40,7 @@ const routes = [
   { ルート: '設計審査', 段: 2, 承認者: 'jiro', 有効: 1 },
   { ルート: '量産移行', 段: 1, 承認者: 'hanako', 有効: 1 },
   { ルート: '量産移行', 段: 2, 承認者: 'jiro', 有効: 1 },
+  { ルート: '共通部品', 段: 1, 承認者: 'hanako', 有効: 1 },
 ];
 // 承認者・管理者のシナリオを単独で試せるよう、別製品（搬送ユニット）を登録済みにしておく
 const cv = [
@@ -38,17 +51,13 @@ const cv = [
   ['CV_BELT.SLDPRT', '搬送ベルト', 'SOLIDWORKS', 'PART', 'CV-0004', 4, '登録済'],
   ['CV_MOTOR_BRACKET.CATPart', 'モータブラケット', 'CATIA V5', 'PART', 'CV-0005', 2, '承認待ち'],
 ];
-const cad = cv.map(([f, n, c, k, pn, v, s]) => ({ ファイル名: f, 品名: n, CAD: c, 区分: k, 品番: pn, 版: v, 状態: s, フォルダ: '全社/製品開発/搬送ユニット', 登録者: 'taro', 登録日: '2026-11-20' }));
+const cad = cv.map(([f, n, c, k, pn, v, s]) => ({ ファイル名: f, 品名: n, CAD: c, 区分: k, 品番: pn, 版: v, 状態: s, フォルダ: '搬送ユニット CV-600 開発', プロジェクト: 'P-0001', 共通部品: 0, 登録者: 'taro', 登録日: '2026-11-20' }));
 const requests = [
   { 依頼ID: 'R-0001', ファイル名: 'CV_CONVEYOR_UNIT.SLDASM', 版: 2, ルート: '設計審査', 現在段: 1, 依頼者: 'taro', 追加承認者: '', 状態: '承認待ち', 依頼日時: '2026-11-30 16:20', コメント: 'ベルト幅を600mmに変更しました。' },
   { 依頼ID: 'R-0002', ファイル名: 'CV_DRIVE_ROLLER.SLDPRT', 版: 3, ルート: '標準承認', 現在段: 1, 依頼者: 'taro', 追加承認者: '', 状態: '承認待ち', 依頼日時: '2026-11-29 10:05', コメント: 'ローラ径の公差を見直しました。' },
   { 依頼ID: 'R-0003', ファイル名: 'CV_MOTOR_BRACKET.CATPart', 版: 2, ルート: '設計審査', 現在段: 1, 依頼者: 'shiro', 追加承認者: '', 状態: '承認待ち', 依頼日時: '2026-11-28 11:05', コメント: '取付穴位置を修正しました。' },
 ];
 const history = cad.map((c) => ({ ファイル名: c.ファイル名, 版: c.版, 処理: '新規チェックイン', 処理者: 'taro', 日時: '2026-11-20 10:00' }));
-const folders = [
-  { パス: '全社' }, { パス: '全社/製品開発' }, { パス: '全社/製品開発/フロントサスペンション' },
-  { パス: '全社/製品開発/搬送ユニット' }, { パス: '全社/共通部品' }, { パス: '全社/技術文書' },
-];
 const info = [
   { 項目: 'データ名', 値: 'PLMconsole 操作デモ用データ' },
   { 項目: '説明', 値: '表示されるデータはすべて架空のサンプルです' },
@@ -72,15 +81,6 @@ const versions = [
   ['CV_BELT.SLDPRT', 1, '通常', '2026-08-20', 420], ['CV_BELT.SLDPRT', 2, '承認済', '2026-09-05', 432], ['CV_BELT.SLDPRT', 3, '通常', '2026-10-14', 436], ['CV_BELT.SLDPRT', 4, '通常', '2026-11-18', 441],
   ['CV_MOTOR_BRACKET.CATPart', 1, '通常', '2026-10-20', 205], ['CV_MOTOR_BRACKET.CATPart', 2, '通常', '2026-11-28', 212],
 ].map(([f, v, k, dt, kb]) => ({ ファイル名: f, 版: v, 区分: k, 登録日: dt, サイズKB: kb }));
-// フォルダ権限：上のフォルダの設定は下のフォルダに引き継がれる
-const perms = [
-  { フォルダ: '全社', 対象: '全社員', 権限: '参照' },
-  { フォルダ: '全社/製品開発', 対象: '設計一部', 権限: '編集' },
-  { フォルダ: '全社/製品開発', 対象: '設計二部', 権限: '編集' },
-  { フォルダ: '全社/製品開発', 対象: '品質保証部', 権限: '参照' },
-  { フォルダ: '全社/製品開発', 対象: '情報システム部', 権限: '管理' },
-  { フォルダ: '全社/技術文書', 対象: '品質保証部', 権限: '編集' },
-];
 const cadMaster = [
   { CAD: 'CATIA V5', 拡張子: 'CATPart, CATProduct', 既定の表示形式: 'XVL', 構成の読取: 1, 有効: 1 },
   { CAD: 'NX', 拡張子: 'prt', 既定の表示形式: 'XVL', 構成の読取: 1, 有効: 1 },
@@ -110,7 +110,7 @@ const comments = [
 // プロジェクト管理：スケジュールボードの一覧表形式（シート名は PJ_ ＋ ボードのシート名）
 const pjRows = [];
 const pjRow = (id, parent, kind, vendor, name, st, bid = '', cat = '', label = '', s = '', e = '', pred = '', note = '') =>
-  pjRows.push({ スケジュールID: id, 親スケジュールID: parent, 種別: kind, 担当: vendor, 対象名: name, Status: st, 項目ID: bid, 項目: cat, ラベル: label, 開始日: s, 終了日: e, 先行項目ID: pred, ずらし日数: pred ? 1 : '', 備考: note });
+  pjRows.push({ プロジェクトID: id === 'R6' || id === 'R7' ? 'P-0001' : 'P-0002', スケジュールID: id, 親スケジュールID: parent, 種別: kind, 担当: vendor, 対象名: name, Status: st, 項目ID: bid, 項目: cat, ラベル: label, 開始日: s, 終了日: e, 先行項目ID: pred, ずらし日数: pred ? 1 : '', 備考: note });
 pjRow('R1', '', '見出し', '', 'フロントサスペンション 開発', '');
 pjRow('R2', 'R1', '通常', '設計一部', 'フロントフォーク', '進行中', 'FSP-01', '設計', '構想・基本設計', '2026-11-02', '2026-11-20');
 pjRow('R2', 'R1', '通常', '設計一部', 'フロントフォーク', '進行中', 'FSP-02', '設計', '詳細設計（肉抜き）', '2026-11-24', '2026-12-18', 'FSP-01');
@@ -155,16 +155,15 @@ const pjLinks = [
 const wb = XLSX.utils.book_new();
 const add = (name, data) => XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), name);
 add('情報', info);
-add('ローカルPC', local);
-add('構成', structure);
-add('CADデータ', cad);
+add('ローカルPC', [...local, ...local750]);
+add('構成', [...structure, ...structure750]);
+add('CADデータ', [...cad, ...commonCad]);
 add('履歴', history);
 add('ユーザ', users);
 add('承認ルート', routes);
 add('承認依頼', requests);
 add('承認記録', []);
-add('版履歴', versions);
-add('権限', perms);
+add('版履歴', [...versions, ...commonCad.map((c) => ({ ファイル名: c.ファイル名, 版: 1, 区分: '承認済', 登録日: c.登録日, サイズKB: 40 }))]);
 add('CADマスタ', cadMaster);
 add('ノート', notes);
 add('コメント', comments);
@@ -175,9 +174,13 @@ add('PJ_項目マスタ', pjCats);
 add('PJ_ステータスマスタ', pjSts);
 add('PJ_紐づけ', pjLinks);
 add('EBOM', []);
-add('フォルダ', folders);
+// プロジェクト（v0.8）：作業の単位。基本は機種ごとに1つ。メンバーは「ユーザID:管理者|編集|参照」をカンマ区切り
+add('プロジェクト', [
+  { プロジェクトID: 'P-0001', 機種: 'CV-600', コード: 'CV600', プロジェクト名: '搬送ユニット CV-600 開発', 開始: '2026-09-01', 終了: '2027-03-31', 管理者: 'taro', メンバー: 'taro:管理者,saburo:編集,hanako:参照,jiro:参照', TOPアセンブリ: 'CV_CONVEYOR_UNIT.SLDASM', 状態: '進行中', 作成日時: '2026-09-01 09:00' },
+  { プロジェクトID: 'P-0002', 機種: 'FS-700', コード: 'FS700', プロジェクト名: 'フロントサスペンション開発', 開始: '2026-11-01', 終了: '2027-03-31', 管理者: 'taro', メンバー: 'taro:管理者,goro:編集,hanako:参照,jiro:参照', TOPアセンブリ: 'FS_FRONT_SUSPENSION.CATProduct', 状態: '進行中', 作成日時: '2026-11-01 09:00' },
+]);
 add('取出', []);
 add('SharePoint', sharepoint);
 mkdirSync(new URL('../public/', import.meta.url), { recursive: true });
 writeFileSync(new URL('../public/PLM_Demo.xlsx', import.meta.url), XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
-console.log(`PLM_Demo.xlsx: ローカルPC ${local.length} / 構成 ${structure.length} / CADデータ ${cad.length}`);
+console.log(`PLM_Demo.xlsx: ローカルPC ${local.length + local750.length} / 構成 ${structure.length + structure750.length} / CADデータ ${cad.length + commonCad.length}`);
