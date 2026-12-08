@@ -202,19 +202,32 @@ const DONE_NOTE: Record<RoleId, string> = {
 
 function Guide({ scenario, guide, page, go }: { scenario: Scenario; guide: ReturnType<typeof currentStep>; page: string; go: (p: string) => void }) {
   const total = guide.steps.length;
+  // 細くたたんで、作業する画面を広く使えるようにする
+  const [folded, setFolded] = useState(false);
+  const finished = total > 0 && guide.index >= total;
+  const fold = <button type="button" className="icon-btn guide-fold" aria-expanded={!folded} aria-label={folded ? '操作ガイドを開く' : '操作ガイドをたたむ'} title={folded ? '操作ガイドを開く' : '操作ガイドをたたむ'} onClick={() => setFolded(!folded)}>{folded ? '«' : '»'}</button>;
+  if (folded) {
+    return (
+      <aside className="guide folded" aria-label="操作ガイド（たたんだ状態）">
+        {fold}
+        <button type="button" className="guide-vert" onClick={() => setFolded(false)}>操作ガイド</button>
+        {total > 0 && <span className={`num${finished ? ' ok' : ''}`} title={finished ? '完了' : `手順 ${guide.index + 1} / ${total}`}>{finished ? '✓' : guide.index + 1}</span>}
+        {total > 0 && <span className="mono muted small">/{total}</span>}
+      </aside>
+    );
+  }
   if (total === 0) {
     return (
       <aside className="guide" aria-label="操作ガイド">
-        <div className="guide-head"><span className="eyebrow">操作ガイド</span></div>
+        <div className="guide-head"><span className="eyebrow">操作ガイド</span>{fold}</div>
         <ol className="guide-steps">{scenario.steps.map((t, i) => <li key={t}><span className="num">{i + 1}</span><span>{t}</span></li>)}</ol>
         <p className="muted small">このシナリオの画面は、次の段階で作ります。</p>
       </aside>
     );
   }
-  const finished = guide.index >= total;
   return (
     <aside className="guide" aria-label="操作ガイド">
-      <div className="guide-head"><span className="eyebrow">操作ガイド</span><span className="mono muted">{Math.min(guide.index + (finished ? 0 : 1), total)} / {total}</span></div>
+      <div className="guide-head"><span className="eyebrow">操作ガイド</span><span className="grow" /><span className="mono muted">{Math.min(guide.index + (finished ? 0 : 1), total)} / {total}</span>{fold}</div>
       <div className="bar"><div style={{ width: `${(guide.index / total) * 100}%` }} /></div>
       <ol className="guide-steps">
         {guide.steps.map((st, i) => (
