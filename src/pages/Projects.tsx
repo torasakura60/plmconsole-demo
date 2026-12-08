@@ -4,9 +4,9 @@ import { Fragment, lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import type { ViewFormat } from '../viewer/Viewer';
 import { DemoData, Row } from '../data';
 import { Icon } from '../Icon';
-import { openProjectLater, openScrapLater, peekPendingProject, clearPendingProject } from '../nav';
+import { openNoteLater, openProjectLater, openScrapLater, peekPendingProject, clearPendingProject } from '../nav';
 import {
-  cadMaterial, cadOf, createProject, isCommon, makerName, noteAccess, purchaseOf, Member, now, parseMembers, PERMS, Perm, projectOf, projectPerm, ProjectForm,
+  addRow, cadMaterial, cadOf, createProject, isCommon, makerName, newNoteId, noteAccess, purchaseOf, Member, now, parseMembers, PERMS, Perm, projectOf, projectPerm, ProjectForm,
   setMembers, sheet, uploadPlan, uploadToProject, UploadItem, userName, visibleProjects,
 } from '../store';
 import { PageProps } from './types';
@@ -118,7 +118,7 @@ function CreateDialog({ data, setData, me, hl, toast, onClose }: PageProps & { o
   );
 }
 
-type Tab = 'cad' | 'ebom' | 'docs' | 'trials' | 'scrap' | 'members';
+type Tab = 'cad' | 'ebom' | 'docs' | 'trials' | 'notes' | 'scrap' | 'members';
 
 function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
   const { data, setData, me, hl, toast, mark, go, pj, back } = props;
@@ -131,6 +131,14 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
   const cads = sheet(data, 'CADデータ').filter((c) => c['プロジェクト'] === id);
   const top = String(pj['TOPアセンブリ'] ?? '');
   const scraps = sheet(data, 'スクラップ').filter((x) => x['プロジェクト'] === id && noteAccess(x, me.userId));
+  // このプロジェクトに紐づいたnote（自分が見られるものだけ。アーカイブは除く）
+  const notes = sheet(data, 'ノート').filter((n) => n['プロジェクト'] === id && Number(n['アーカイブ']) !== 1 && noteAccess(n, me.userId))
+    .sort((a, b) => Number(b['ピン']) - Number(a['ピン']) || String(b['更新日時']).localeCompare(String(a['更新日時'])));
+  const newNote = () => {
+    const nid = newNoteId(data);
+    setData(addRow(data, 'ノート', { ページID: nid, プロジェクト: id, 親ID: '', タイトル: '無題', 本文: '', 作成者: me.userId, 作成日時: now(), 更新日時: now(), ピン: 0, 色: '', アーカイブ: 0, 紐づけCAD: '', 共有: '' }));
+    openNoteLater(nid); go('note');
+  };
   const commonUsed = top ? uploadPlan(data, top).filter((x) => x.state === '共通部品（参照）') : [];
 
   useEffect(() => {
@@ -155,6 +163,7 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
           <button type="button" role="tab" aria-selected={tab === 'ebom'} className={`${tab === 'ebom' ? 'on' : ''} ${tab !== 'ebom' ? hl('pj-ebom') : ''}`} onClick={() => { setTab('ebom'); if (top) mark('pj-ebom'); }}>EBOM</button>
           <button type="button" role="tab" aria-selected={tab === 'docs'} className={tab === 'docs' ? 'on' : ''} onClick={() => setTab('docs')}>ドキュメント</button>
           <button type="button" role="tab" aria-selected={tab === 'trials'} className={tab === 'trials' ? 'on' : ''} onClick={() => setTab('trials')}>試作・試験情報</button>
+          <button type="button" role="tab" aria-selected={tab === 'notes'} className={tab === 'notes' ? 'on' : ''} onClick={() => setTab('notes')}>note<span className="count">{notes.length}</span></button>
           <button type="button" role="tab" aria-selected={tab === 'scrap'} className={tab === 'scrap' ? 'on' : ''} onClick={() => setTab('scrap')}>スクラップ<span className="count">{scraps.length}</span></button>
           <button type="button" role="tab" aria-selected={tab === 'members'} className={tab === 'members' ? 'on' : ''} onClick={() => setTab('members')}>メンバーと権限<span className="count">{parseMembers(pj['メンバー']).length}</span></button>
         </div>
@@ -176,6 +185,27 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
         {tab === 'ebom' && <EbomView data={data} top={top} />}
         {tab === 'docs' && <ProjectDocs data={data} setData={setData} pid={id} user={me.userId} edit={edit} toast={toast} />}
         {tab === 'trials' && <ProjectTrials data={data} pid={id} />}
+        {tab === 'notes' && (
+          <div className="detail-body">
+            <div className="row">
+              <span className="muted small">このプロジェクトに紐づいたnoteです。自分が作ったものと、共有されたものが見えます。</span>
+              <span className="grow" />
+              {edit && <button type="button" className="btn sm" onClick={newNote}><Icon name="note" size={14} />このプロジェクトのnoteを作る</button>}
+            </div>
+            {notes.length === 0 ? <p className="muted small">このプロジェクトに紐づいたnoteはありません。noteの画面で、プロジェクトを選ぶと紐づきます。</p>
+              : notes.map((n) => {
+                const parent = n['親ID'] ? sheet(data, 'ノート').find((x) => x['ページID'] === n['親ID']) : undefined;
+                const text = String(n['本文'] ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+                return (
+                  <button key={String(n['ページID'])} type="button" className={`pick scrap-pick c-${n['色'] || 'none'}`} onClick={() => { openNoteLater(String(n['ページID'])); go('note'); }}>
+                    <span className="ellipsis"><b>{n['タイトル']}</b>{Number(n['ピン']) === 1 && <span className="tag small-tag">ピン</span>}{parent && <span className="muted small">（{parent['タイトル']} の子ページ）</span>}</span>
+                    <span className="muted small ellipsis">{text}</span>
+                    <span className="muted small">{userName(data, String(n['作成者']))}・更新 <span className="mono">{n['更新日時']}</span>{n['作成者'] !== me.userId && '・共有'}</span>
+                  </button>
+                );
+              })}
+          </div>
+        )}
         {tab === 'scrap' && (
           <div className="detail-body">
             {scraps.length === 0 ? <p className="muted small">このプロジェクトに紐づいたスクラップはありません。スクラップの画面で、プロジェクトを選ぶと紐づきます。</p>
@@ -321,10 +351,11 @@ function EbomView({ data, top }: { data: DemoData; top: string }) {
     );
   };
   const made = String(sheet(data, '情報').find((r) => r['項目'] === `EBOM作成:${top}`)?.['値'] ?? '');
+  const ver = String(sheet(data, '情報').find((r) => r['項目'] === `EBOM版:${top}`)?.['値'] ?? '') || '1';
   return (
     <div>
       <div className="toolbar">
-        <span className="muted small">{rows.length}行・EBOM 版1・作業中{made ? `・作成 ${made.split(' ').slice(0, 2).join(' ')}` : ''}</span>
+        <span className="muted small">{rows.length}行・EBOM 版{ver}・作業中{made ? `・作成 ${made.split(' ').slice(0, 2).join(' ')}` : ''}</span>
         <span className="grow" />
         <button type="button" className="btn sm" onClick={() => setOpen(new Set(rows.filter((r) => (kids.get(String(r['行ID'])) ?? []).length).map((r) => String(r['行ID']))))}>すべて開く</button>
         <button type="button" className="btn sm" onClick={() => setOpen(new Set([String(root['行ID'])]))}>1階層だけ</button>

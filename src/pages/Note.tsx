@@ -1,7 +1,7 @@
 // note：Notion風のページ（階層・テンプレート・共有・コメント）＋Keep式のピン・色・アーカイブ
 import { Fragment, lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Row } from '../data';
-import { addRow, cadOf, formatShare, isCommon, projectName, newNoteId, noteAccess, noteDescendants, now, parseShare, removeRows, sheet, updateRow, userName } from '../store';
+import { addRow, cadOf, formatShare, isCommon, projectName, visibleProjects, newNoteId, noteAccess, noteDescendants, now, parseShare, removeRows, sheet, updateRow, userName } from '../store';
 import { clearPendingNote, peekPendingNote } from '../nav';
 import { PageProps } from './types';
 import { CadBadge, StatusPill } from './Work';
@@ -46,7 +46,7 @@ export default function Note({ data, setData, me, toast }: PageProps) {
   const set = (id: string, patch: Row) => setData(updateRow(data, 'ノート', (r) => r['ページID'] === id, { ...patch, 更新日時: now() }));
   const create = (parent: string, t: typeof TEMPLATES[number]) => {
     const id = newNoteId(data);
-    setData(addRow(data, 'ノート', { ページID: id, 親ID: parent, タイトル: t.id === 'blank' ? '無題' : t.title, 本文: t.html, 作成者: me.userId, 作成日時: now(), 更新日時: now(), ピン: 0, 色: '', アーカイブ: 0, 紐づけCAD: '', 共有: '' }));
+    setData(addRow(data, 'ノート', { ページID: id, プロジェクト: all.find((n) => n['ページID'] === parent)?.['プロジェクト'] ?? '', 親ID: parent, タイトル: t.id === 'blank' ? '無題' : t.title, 本文: t.html, 作成者: me.userId, 作成日時: now(), 更新日時: now(), ピン: 0, 色: '', アーカイブ: 0, 紐づけCAD: '', 共有: '' }));
     setSel(id); setTpl(null);
     toast(`「${t.title}」のテンプレートでページを作りました`);
   };
@@ -156,6 +156,18 @@ export default function Note({ data, setData, me, toast }: PageProps) {
               </div>
               <input className="note-title" aria-label="ページのタイトル" value={String(page['タイトル'] ?? '')} readOnly={!canEdit} onChange={(e) => set(String(page['ページID']), { タイトル: e.target.value })} />
 
+              <div className="cad-links">
+                <span className="muted small">プロジェクト</span>
+                {canEdit ? (
+                  <select className="input sm" aria-label="プロジェクトに紐づける" value={String(page['プロジェクト'] ?? '')} onChange={(e) => {
+                    set(String(page['ページID']), { プロジェクト: e.target.value });
+                    toast(e.target.value ? `「${projectName(data, e.target.value)}」に紐づけました` : 'プロジェクトとの紐づけを外しました');
+                  }}>
+                    <option value="">（なし）</option>
+                    {visibleProjects(data, me.userId).map((p) => <option key={String(p['プロジェクトID'])} value={String(p['プロジェクトID'])}>{p['プロジェクト名']}</option>)}
+                  </select>
+                ) : <span className="small">{projectName(data, page['プロジェクト']) || '—'}</span>}
+              </div>
               <div className="cad-links">
                 <span className="muted small">紐づけたCADデータ</span>
                 {String(page['紐づけCAD'] || '').split(',').filter(Boolean).map((f) => (

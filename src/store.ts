@@ -555,15 +555,15 @@ export function scrapToNote(src: DemoData, scrapId: string, user: string): { dat
     s['メモ'] ? `<h2>メモ</h2><p>${esc(s['メモ'])}</p>` : '',
   ];
   const t = now();
-  d['ノート'] = [...sheet(d, 'ノート'), { ページID: noteId, 親ID: '', タイトル: s['タイトル'], 本文: parts.join(''), 作成者: user, 作成日時: t, 更新日時: t, ピン: 0, 色: s['色'] ?? '', アーカイブ: 0, 紐づけCAD: '', 共有: '' }];
+  d['ノート'] = [...sheet(d, 'ノート'), { ページID: noteId, プロジェクト: s['プロジェクト'] ?? '', 親ID: '', タイトル: s['タイトル'], 本文: parts.join(''), 作成者: user, 作成日時: t, 更新日時: t, ピン: 0, 色: s['色'] ?? '', アーカイブ: 0, 紐づけCAD: '', 共有: '' }];
   s['変換note'] = noteId; s['更新日時'] = t;
   return { data: d, noteId };
 }
 
 
 // ---- プロジェクトのEBOMの詳細（段階7）：CADから取り込んだマテリアル情報。デモはファイル名から決まった値を作る ----
-const DENSITY: Record<string, number> = { 'A6061-T6': 2.7, S45C: 7.85, SCM435: 7.85, 'SWOSC-V': 7.85, NBR: 1.0, 'PTFE複合材': 2.2 };
-const FINISH: Record<string, string> = { 'A6061-T6': '硬質アルマイト', S45C: '無電解ニッケルめっき', SCM435: '三価クロメート', 'SWOSC-V': 'ショットピーニング＋塗装' };
+const DENSITY: Record<string, number> = { 'A6061-T6': 2.7, S45C: 7.85, SCM435: 7.85, 'SWOSC-V': 7.85, NBR: 1.0, 'PTFE複合材': 2.2, SS400: 7.85, STKM13A: 7.85, SPCC: 7.85, FC200: 7.2, ウレタン: 1.2, POM: 1.41 };
+const FINISH: Record<string, string> = { 'A6061-T6': '硬質アルマイト', S45C: '無電解ニッケルめっき', SCM435: '三価クロメート', 'SWOSC-V': 'ショットピーニング＋塗装', SS400: 'メラミン焼付塗装', STKM13A: '硬質クロムめっき', SPCC: '粉体塗装', FC200: '塗装（メーカー標準）' };
 export type CadMaterial = { 材質: string; 密度: number | null; 体積cm3: number | null; 質量g: number; 表面処理: string; 単位: string; 子の数: number; CAD: string; 版: unknown };
 export function cadMaterial(d: DemoData, file: string): CadMaterial | null {
   const it = cadOf(d, file) ?? localOf(d, file);
@@ -576,8 +576,9 @@ export function cadMaterial(d: DemoData, file: string): CadMaterial | null {
     return { 材質: '（アセンブリ）', 密度: null, 体積cm3: null, 質量g: Math.round(mass), 表面処理: '', 単位: 'アセンブリ', 子の数: kids.length, CAD: String(it['CAD']), 版: it['版'] ?? '' };
   }
   let h = 0; for (const ch of file) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  const mat = guessMaterial(String(it['品名'] ?? ''), kind) || 'S45C';
-  const vol = kind === 'STD' ? 0.2 + (h % 30) / 10 : 3 + (h % 400) / 10;
+  // CADデータに材質・体積が入っていればそれを使い、なければ品名から決める
+  const mat = String(it['材質'] ?? '') || guessMaterial(String(it['品名'] ?? ''), kind) || 'S45C';
+  const vol = Number(it['体積cm3']) || (kind === 'STD' ? 0.2 + (h % 30) / 10 : 3 + (h % 400) / 10);
   const den = DENSITY[mat] ?? 7.85;
   return { 材質: mat, 密度: den, 体積cm3: Math.round(vol * 10) / 10, 質量g: Math.round(vol * den * 10) / 10, 表面処理: FINISH[mat] ?? '', 単位: '部品', 子の数: 0, CAD: String(it['CAD']), 版: it['版'] ?? '' };
 }
