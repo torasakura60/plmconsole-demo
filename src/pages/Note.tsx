@@ -8,7 +8,7 @@ import { CadBadge, StatusPill } from './Work';
 
 const Editor = lazy(() => import('../note/Editor'));
 
-const COLORS: { id: string; label: string }[] = [
+export const COLORS: { id: string; label: string }[] = [
   { id: '', label: 'なし' }, { id: 'yellow', label: '黄' }, { id: 'blue', label: '青' }, { id: 'green', label: '緑' }, { id: 'pink', label: '桃' }, { id: 'gray', label: '灰' },
 ];
 
@@ -258,7 +258,7 @@ function CadPopover({ data, file, onClose }: { data: PageProps['data']; file: st
   );
 }
 
-function ShareDialog({ data, page, me, onClose, onSave }: { data: PageProps['data']; page: Row; me: string; onClose: () => void; onSave: (v: string) => void }) {
+export function ShareDialog({ data, page, me, onClose, onSave }: { data: PageProps['data']; page: Row; me: string; onClose: () => void; onSave: (v: string) => void }) {
   const [list, setList] = useState(parseShare(page['共有']));
   const users = sheet(data, 'ユーザ').filter((u) => u['ユーザID'] !== me);
   return (

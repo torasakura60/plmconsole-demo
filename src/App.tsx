@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { currentStep } from './guide';
 import { CadMaster, Retention, Users, Wf } from './pages/Admin';
 import Common from './pages/Common';
+import Portal from './pages/Portal';
+import Scrap from './pages/Scrap';
 import Projects, { ProjectMembers } from './pages/Projects';
 import Bom from './pages/Bom';
 import Inbox from './pages/Inbox';
@@ -157,7 +159,8 @@ function Shell(p: { scenario: Scenario; data: DemoData; setData: (d: DemoData) =
           ))}
         </nav>
         <main className="content">
-          {current.id === 'portal' ? <Portal scenario={s} data={p.data} />
+          {current.id === 'portal' ? <Portal {...props} />
+            : current.id === 'scrap' ? <Scrap {...props} />
             : current.id === 'work' ? <Work {...props} />
             : current.id === 'search' ? <Search {...props} />
             : current.id === 'request' ? <Request {...props} />
@@ -177,42 +180,6 @@ function Shell(p: { scenario: Scenario; data: DemoData; setData: (d: DemoData) =
         <Guide scenario={s} guide={guide} page={current.id} go={setPage} />
       </div>
       {msg && <div className="toast" role="status">{msg}</div>}
-    </div>
-  );
-}
-
-function Portal({ scenario, data }: { scenario: Scenario; data: DemoData }) {
-  const cad = data['CADデータ'] ?? [];
-  const reqs = (data['承認依頼'] ?? []).filter((r) => r['状態'] === '承認待ち');
-  const mine = scenario.id === 'user' ? cad.filter((c) => c['登録者'] === scenario.userId) : cad;
-  const tiles = [
-    { label: 'ローカルPCのファイル', value: (data['ローカルPC'] ?? []).length, unit: '件' },
-    { label: '登録済みのCADデータ', value: cad.length, unit: '件' },
-    { label: '承認待ちの依頼', value: reqs.length, unit: '件' },
-    { label: 'ユーザ', value: (data['ユーザ'] ?? []).length, unit: '人' },
-  ];
-  return (
-    <div className="page">
-      <h1>ポータル</h1>
-      <div className="tiles">
-        {tiles.map((t) => <div key={t.label} className="tile"><span className="muted small">{t.label}</span><b className="mono">{t.value}<small>{t.unit}</small></b></div>)}
-      </div>
-      <section className="panel">
-        <div className="panel-head"><b>{scenario.id === 'user' ? '自分が登録したデータ' : '最近更新されたデータ'}</b><span className="muted small">PLM_Demo.xlsx の「CADデータ」シートから表示</span></div>
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th>ファイル名</th><th>品名</th><th>CAD</th><th>版</th><th>状態</th></tr></thead>
-            <tbody>
-              {mine.map((c) => (
-                <tr key={String(c['ファイル名'])}>
-                  <td>{c['ファイル名']}</td><td>{c['品名']}</td><td>{c['CAD']}</td><td className="mono">{c['版']}</td>
-                  <td><span className={`status st-${c['状態']}`}>{c['状態']}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
     </div>
   );
 }

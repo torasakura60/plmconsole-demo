@@ -1,17 +1,21 @@
 // プロジェクト（設計書 v0.8）：作業の単位。基本は機種ごとに1つ。
 // 一覧・新規作成・ローカルPCからのアップロード（アセンブリは子も一緒、共通部品は参照）・EBOM・メンバーと権限
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import type { ViewFormat } from '../viewer/Viewer';
 import { DemoData, Row } from '../data';
 import { Icon } from '../Icon';
-import { openProjectLater, peekPendingProject, clearPendingProject } from '../nav';
+import { openProjectLater, openScrapLater, peekPendingProject, clearPendingProject } from '../nav';
 import {
-  cadOf, createProject, isCommon, Member, now, parseMembers, PERMS, Perm, projectOf, projectPerm, ProjectForm,
+  cadMaterial, cadOf, createProject, isCommon, makerName, noteAccess, purchaseOf, Member, now, parseMembers, PERMS, Perm, projectOf, projectPerm, ProjectForm,
   setMembers, sheet, uploadPlan, uploadToProject, UploadItem, userName, visibleProjects,
 } from '../store';
 import { PageProps } from './types';
 import { CadBadge, StatusPill } from './Work';
 
 export const UPLOAD_SECONDS = 3;
+
+// 3Dビューワ（three.js）は大きいので、EBOMで品目を選んだときだけ読み込む
+const Viewer = lazy(() => import('../viewer/Viewer'));
 
 const isAdminUser = (d: DemoData, user: string) => sheet(d, 'ユーザ').find((u) => u['ユーザID'] === user)?.['権限セット'] === 'システム管理者';
 const canEdit = (p: Row, user: string) => { const r = projectPerm(p, user); return r === '管理者' || r === '編集'; };
@@ -113,7 +117,7 @@ function CreateDialog({ data, setData, me, hl, toast, onClose }: PageProps & { o
   );
 }
 
-type Tab = 'cad' | 'ebom' | 'members';
+type Tab = 'cad' | 'ebom' | 'members' | 'scrap';
 
 function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
   const { data, setData, me, hl, toast, mark, go, pj, back } = props;
@@ -125,6 +129,7 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
   const edit = canEdit(pj, me.userId);
   const cads = sheet(data, 'CADデータ').filter((c) => c['プロジェクト'] === id);
   const top = String(pj['TOPアセンブリ'] ?? '');
+  const scraps = sheet(data, 'スクラップ').filter((x) => x['プロジェクト'] === id && noteAccess(x, me.userId));
   const commonUsed = top ? uploadPlan(data, top).filter((x) => x.state === '共通部品（参照）') : [];
 
   useEffect(() => {
@@ -147,6 +152,7 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
         <div className="tabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === 'cad'} className={tab === 'cad' ? 'on' : ''} onClick={() => setTab('cad')}>CADデータ<span className="count">{cads.length}</span></button>
           <button type="button" role="tab" aria-selected={tab === 'ebom'} className={`${tab === 'ebom' ? 'on' : ''} ${tab !== 'ebom' ? hl('pj-ebom') : ''}`} onClick={() => { setTab('ebom'); if (top) mark('pj-ebom'); }}>EBOM</button>
+          <button type="button" role="tab" aria-selected={tab === 'scrap'} className={tab === 'scrap' ? 'on' : ''} onClick={() => setTab('scrap')}>スクラップ<span className="count">{scraps.length}</span></button>
           <button type="button" role="tab" aria-selected={tab === 'members'} className={tab === 'members' ? 'on' : ''} onClick={() => setTab('members')}>メンバーと権限<span className="count">{parseMembers(pj['メンバー']).length}</span></button>
         </div>
         {tab === 'cad' && (
@@ -165,6 +171,12 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
             </div>
         )}
         {tab === 'ebom' && <EbomView data={data} top={top} />}
+        {tab === 'scrap' && (
+          <div className="detail-body">
+            {scraps.length === 0 ? <p className="muted small">このプロジェクトに紐づいたスクラップはありません。スクラップの画面で、プロジェクトを選ぶと紐づきます。</p>
+              : scraps.map((x) => <button key={String(x['スクラップID'])} type="button" className="pick" onClick={() => { openScrapLater(String(x['スクラップID'])); go('scrap'); }}><span className="ellipsis">{x['タイトル']}</span><span className="muted small">{x['サイト'] || x['出どころ'] || ''}・{userName(data, String(x['作成者']))}</span></button>)}
+          </div>
+        )}
         {tab === 'members' && <MembersEditor data={data} setData={setData} pj={pj} me={me.userId} toast={toast} hl={hl} />}
       </section>
 
@@ -281,6 +293,8 @@ function EbomView({ data, top }: { data: DemoData; top: string }) {
   }, [rows]);
   const root = rows.find((r) => !r['親行ID']);
   const [open, setOpen] = useState<Set<string>>(() => new Set(root ? [String(root['行ID'])] : []));
+  const [pick, setPick] = useState('');
+  const [format, setFormat] = useState<ViewFormat>('web3d');
   useEffect(() => { if (root && open.size === 0) setOpen(new Set([String(root['行ID'])])); }, [root]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!top || !root) return <div className="empty-big"><p>EBOMはまだありません。</p><p className="muted small">CADデータをアップロードすると、構成からEBOMが自動で作られます。</p></div>;
   const line = (r: Row, depth: number): JSX.Element => {
@@ -290,7 +304,7 @@ function EbomView({ data, top }: { data: DemoData; top: string }) {
     const common = isCommon(cadOf(data, String(r['CADファイル'])));
     return (
       <Fragment key={id}>
-        <tr>
+        <tr className={`clickable${pick === id ? ' sel' : ''}`} onClick={(e) => { if (!(e.target as HTMLElement).closest('button')) setPick(id); }}>
           <td><span className="bom-name" style={{ paddingLeft: depth * 16 }}>
             {ch.length ? <button type="button" className="twist" aria-expanded={isOpen} aria-label={isOpen ? 'たたむ' : '開く'} onClick={() => { const s = new Set(open); if (s.has(id)) s.delete(id); else s.add(id); setOpen(s); }}>{isOpen ? '▾' : '▸'}</button> : <span className="twist" />}
             <span className="mono">{r['品番']}</span></span></td>
@@ -310,13 +324,62 @@ function EbomView({ data, top }: { data: DemoData; top: string }) {
         <button type="button" className="btn sm" onClick={() => setOpen(new Set(rows.filter((r) => (kids.get(String(r['行ID'])) ?? []).length).map((r) => String(r['行ID']))))}>すべて開く</button>
         <button type="button" className="btn sm" onClick={() => setOpen(new Set([String(root['行ID'])]))}>1階層だけ</button>
       </div>
-      <div className="table-wrap bom-wrap">
-        <table className="bom">
-          <thead><tr><th>品番</th><th>品名</th><th>員数</th><th>手配区分</th><th>材質</th></tr></thead>
-          <tbody>{line(root, 0)}</tbody>
-        </table>
+      <div className="bom-split">
+        <div className="table-wrap bom-wrap">
+          <table className="bom">
+            <thead><tr><th>品番</th><th>品名</th><th>員数</th><th>手配区分</th><th>材質</th></tr></thead>
+            <tbody>{line(root, 0)}</tbody>
+          </table>
+        </div>
+        <aside className="bom-detail" aria-label="品目の詳細">
+          <EbomDetail data={data} row={rows.find((r) => r['行ID'] === pick)} format={format} setFormat={setFormat} />
+        </aside>
       </div>
       <p className="muted small pad">品目や属性の編集、XMLの作成はBOMエディターで行います。</p>
+    </div>
+  );
+}
+
+/** 右ペイン：選んだ品目の詳細。CADから取り込んだマテリアル情報と3D */
+function EbomDetail({ data, row, format, setFormat }: { data: DemoData; row: Row | undefined; format: ViewFormat; setFormat: (f: ViewFormat) => void }) {
+  if (!row) return <div className="detail-body"><p className="muted small">左の表で品目を選ぶと、CADから取り込んだマテリアル情報と3D形状がここに出ます。</p></div>;
+  const file = String(row['CADファイル'] ?? '');
+  const it = file ? cadOf(data, file) ?? undefined : undefined;
+  const m = file ? cadMaterial(data, file) : null;
+  const buy = purchaseOf(data, row['品番']);
+  const fmt = (v: number | null | undefined, unit: string) => (v == null ? '—' : unit === 'g' && v >= 1000 ? `${(v / 1000).toLocaleString('ja-JP', { maximumFractionDigits: 2 })} kg` : `${v.toLocaleString('ja-JP')} ${unit}`);
+  return (
+    <div className="detail-body">
+      <div>
+        <b className="break">{row['品名'] || '（品名なし）'}</b>
+        <div className="muted small"><span className="mono">{row['品番'] || '品番なし'}</span>・員数 {row['員数']}・{row['手配区分']}{isCommon(it) ? '・共通部品' : ''}</div>
+      </div>
+      {!m ? <p className="muted small">CADにない手動の品目です。マテリアル情報と3D形状はありません。</p> : (
+        <>
+          <b className="small">CADから取り込んだ情報</b>
+          <div className="kv small">
+            <span>CADファイル</span><span className="break mono">{file}</span>
+            <span>CAD・版</span><span><CadBadge cad={m.CAD} /> {m.CAD}{m.版 !== '' && m.版 != null ? `・版${m.版}` : ''}</span>
+            <span>材質</span><span>{m.材質}</span>
+            {m.単位 === '部品' && <><span>密度</span><span>{fmt(m.密度, 'g/cm³')}</span><span>体積</span><span>{fmt(m.体積cm3, 'cm³')}</span></>}
+            <span>質量</span><span>{fmt(m.質量g, 'g')}{m.単位 === 'アセンブリ' ? `（子${m.子の数}種の合計）` : ''}</span>
+            {m.表面処理 ? <><span>表面処理</span><span>{m.表面処理}</span></> : null}
+          </div>
+          {buy && <>
+            <b className="small">購入品</b>
+            <div className="kv small">
+              <span>社外品番</span><span className="mono">{buy['社外品番']}</span><span>購入単位・単価</span><span>{buy['購入単位']}・{Number(buy['単価']).toLocaleString('ja-JP')}円</span>
+              <span>製造元</span><span>{makerName(data, buy['製造元'])}</span><span>購入元</span><span>{makerName(data, buy['購入元'])}</span>
+            </div>
+          </>}
+          <b className="small">3D</b>
+          <div className="bom-viewer">
+            <Suspense fallback={<p className="muted small">3Dビューワを読み込んでいます…</p>}>
+              <Viewer row={{ ...(it ?? {}), ファイル名: file }} format={format} onFormat={setFormat} />
+            </Suspense>
+          </div>
+        </>
+      )}
     </div>
   );
 }

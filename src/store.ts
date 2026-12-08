@@ -357,7 +357,7 @@ export function setSheets(src: DemoData, sheets: Record<string, Row[]>): DemoDat
 
 // ---- BOMエディター（段階5） ----
 
-const guessMaterial = (name: string, kind: string) => {
+export const guessMaterial = (name: string, kind: string) => {
   if (kind === 'ASSY') return '';
   if (kind === 'STD') return /ボルト|ナット|スクリュ|ピン|ワッシャ/.test(name) ? 'SCM435' : /Oリング|シール/.test(name) ? 'NBR' : '';
   if (/チューブ|ブラケット|ホルダ|クランプ|ブリッジ/.test(name)) return 'A6061-T6';
@@ -463,8 +463,13 @@ export function setMembers(src: DemoData, id: string, members: Member[]): DemoDa
 export const COMMON_ROUTE = '共通部品';
 
 /** 共通部品の新規登録を依頼する。承認されるまで「承認待ち」 */
-export function requestNewCommon(src: DemoData, f: { 品名: string; 品番: string; CAD: string; ファイル名: string }, comment: string, user: string): DemoData {
+export type PurchaseInfo = { 社外品番: string; 購入単位: string; 単価: number; 製造元: string; 購入元: string };
+export const makerName = (d: DemoData, id: unknown) => String(sheet(d, 'メーカー').find((m) => m['メーカーID'] === id)?.['名称'] ?? id ?? '');
+export const purchaseOf = (d: DemoData, partNo: unknown) => sheet(d, '購入品').find((p) => p['社内品番'] === partNo);
+
+export function requestNewCommon(src: DemoData, f: { 品名: string; 品番: string; CAD: string; ファイル名: string }, comment: string, user: string, purchase?: PurchaseInfo): DemoData {
   const d = clone(src);
+  if (purchase) d['購入品'] = [...sheet(d, '購入品'), { 社内品番: f.品番, 部品名: f.品名, ...purchase }];
   d['CADデータ'] = [...sheet(d, 'CADデータ'), { ファイル名: f.ファイル名, 品名: f.品名, CAD: f.CAD, 区分: 'STD', 品番: f.品番, 版: 1, 状態: '登録済', フォルダ: '共通部品', プロジェクト: '', 共通部品: 1, 登録者: user, 登録日: now().slice(0, 10) }];
   history(d, f.ファイル名, 1, '共通部品の新規登録', user);
   addVersion(d, f.ファイル名, 1, 40);
@@ -490,4 +495,87 @@ export function setScheduleRows(src: DemoData, id: string, rows: Row[], others: 
   d['PJ_一覧'] = [...sheet(d, 'PJ_一覧').filter((r) => r['プロジェクトID'] !== id), ...rows.map((r) => ({ プロジェクトID: id, ...r }))];
   for (const [k, v] of Object.entries(others)) d[k] = v.map((r) => ({ ...r }));
   return d;
+}
+
+// ---- スクラップ（段階7・設計書 v0.9） ----
+
+/** デモ用：URLから取れる情報の見本（製品版はサーバーがページを読みに行く）。URLはすべて架空 */
+export const SAMPLE_PAGES: Record<string, { タイトル: string; サイト: string; 要約: string }> = {
+  'https://mono-tech.example/articles/cfrp-bracket': { タイトル: 'CFRP製ステアリングブラケットの試作レポート', サイト: 'ものづくり技術ジャーナル', 要約: 'アルミ鍛造品と比べて35%の軽量化。締結部のインサートと、繰り返し荷重での評価結果を紹介。' },
+  'https://seal-guide.example/dust-seal/maintenance': { タイトル: 'ダストシールの交換時期と点検のポイント', サイト: 'シール技術ガイド', 要約: 'オイルのにじみ、リップの摩耗、異物のかみ込み。走行距離より点検結果で判断する。' },
+};
+export const SAMPLE_URL = Object.keys(SAMPLE_PAGES)[0];
+
+export type ScrapDraft = { 種類: 'URL' | '本文'; タイトル: string; URL: string; サイト: string; 要約: string; 出どころ: string };
+/** 貼られた文字から、URLか本文かを見分けてカードの中身を作る */
+export function parsePaste(text: string): ScrapDraft {
+  const t = text.trim();
+  if (/^https?:\/\/\S+$/.test(t)) {
+    const hit = SAMPLE_PAGES[t];
+    let host = t;
+    try { host = new URL(t).hostname; } catch { /* そのまま */ }
+    return { 種類: 'URL', URL: t, タイトル: hit?.タイトル ?? host, サイト: hit?.サイト ?? host, 要約: hit?.要約 ?? '', 出どころ: '' };
+  }
+  const lines = t.split(/\r?\n/).map((l) => l.trim());
+  const from = lines.find((l) => /^(差出人|From)\s*[:：]/i.test(l)) ?? '';
+  const subj = lines.find((l) => /^(件名|Subject)\s*[:：]/i.test(l));
+  const body = lines.filter((l) => l && l !== from && l !== subj);
+  const title = subj ? subj.replace(/^(件名|Subject)\s*[:：]\s*/i, '') : body[0] ?? '無題';
+  return { 種類: '本文', URL: '', サイト: '', タイトル: title.slice(0, 80), 要約: (subj ? body : body.slice(1)).join('\n').slice(0, 600), 出どころ: from };
+}
+
+export function newScrapId(d: DemoData) {
+  const max = Math.max(0, ...sheet(d, 'スクラップ').map((n) => Number(String(n['スクラップID']).replace(/\D/g, '')) || 0));
+  return `S-${String(max + 1).padStart(4, '0')}`;
+}
+
+export function addScrap(src: DemoData, draft: ScrapDraft, user: string): { data: DemoData; id: string } {
+  const d = clone(src);
+  const id = newScrapId(d);
+  const t = now();
+  d['スクラップ'] = [{ スクラップID: id, ...draft, メモ: '', タグ: '', ピン: 0, 色: '', アーカイブ: 0, プロジェクト: '', 変換note: '', 作成者: user, 共有: '', 作成日時: t, 更新日時: t }, ...sheet(d, 'スクラップ')];
+  return { data: d, id };
+}
+
+export const scrapTags = (r: Row | undefined) => String(r?.['タグ'] ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+
+const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+/** スクラップからnoteのページを作る。スクラップは残し、作ったnoteへのリンクを付ける */
+export function scrapToNote(src: DemoData, scrapId: string, user: string): { data: DemoData; noteId: string } {
+  const d = clone(src);
+  const s = sheet(d, 'スクラップ').find((x) => x['スクラップID'] === scrapId);
+  if (!s) return { data: src, noteId: '' };
+  const noteId = newNoteId(d);
+  const parts = [
+    s['出どころ'] ? `<p><em>${esc(s['出どころ'])}</em></p>` : '',
+    ...String(s['要約'] ?? '').split('\n').filter(Boolean).map((l) => `<p>${esc(l)}</p>`),
+    s['URL'] ? `<p>元の記事：<a href="${esc(s['URL'])}">${esc(s['サイト'] || s['URL'])}</a></p>` : '',
+    s['メモ'] ? `<h2>メモ</h2><p>${esc(s['メモ'])}</p>` : '',
+  ];
+  const t = now();
+  d['ノート'] = [...sheet(d, 'ノート'), { ページID: noteId, 親ID: '', タイトル: s['タイトル'], 本文: parts.join(''), 作成者: user, 作成日時: t, 更新日時: t, ピン: 0, 色: s['色'] ?? '', アーカイブ: 0, 紐づけCAD: '', 共有: '' }];
+  s['変換note'] = noteId; s['更新日時'] = t;
+  return { data: d, noteId };
+}
+
+
+// ---- プロジェクトのEBOMの詳細（段階7）：CADから取り込んだマテリアル情報。デモはファイル名から決まった値を作る ----
+const DENSITY: Record<string, number> = { 'A6061-T6': 2.7, S45C: 7.85, SCM435: 7.85, 'SWOSC-V': 7.85, NBR: 1.0, 'PTFE複合材': 2.2 };
+const FINISH: Record<string, string> = { 'A6061-T6': '硬質アルマイト', S45C: '無電解ニッケルめっき', SCM435: '三価クロメート', 'SWOSC-V': 'ショットピーニング＋塗装' };
+export type CadMaterial = { 材質: string; 密度: number | null; 体積cm3: number | null; 質量g: number; 表面処理: string; 単位: string; 子の数: number; CAD: string; 版: unknown };
+export function cadMaterial(d: DemoData, file: string): CadMaterial | null {
+  const it = cadOf(d, file) ?? localOf(d, file);
+  if (!it) return null;
+  const kind = String(it['区分'] ?? '');
+  const kids = children(d, file);
+  if (kind === 'ASSY') {
+    // アセンブリは子の質量を員数で足し上げる
+    const mass: number = kids.reduce((sum: number, c) => sum + (cadMaterial(d, String(c['子ファイル']))?.質量g ?? 0) * (Number(c['員数']) || 1), 0);
+    return { 材質: '（アセンブリ）', 密度: null, 体積cm3: null, 質量g: Math.round(mass), 表面処理: '', 単位: 'アセンブリ', 子の数: kids.length, CAD: String(it['CAD']), 版: it['版'] ?? '' };
+  }
+  let h = 0; for (const ch of file) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const mat = guessMaterial(String(it['品名'] ?? ''), kind) || 'S45C';
+  const vol = kind === 'STD' ? 0.2 + (h % 30) / 10 : 3 + (h % 400) / 10;
+  const den = DENSITY[mat] ?? 7.85;
+  return { 材質: mat, 密度: den, 体積cm3: Math.round(vol * 10) / 10, 質量g: Math.round(vol * den * 10) / 10, 表面処理: FINISH[mat] ?? '', 単位: '部品', 子の数: 0, CAD: String(it['CAD']), 版: it['版'] ?? '' };
 }

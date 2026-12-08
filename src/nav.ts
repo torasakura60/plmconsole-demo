@@ -9,3 +9,8 @@ let pendingProject = '';
 export const openProjectLater = (id: string) => { pendingProject = id; };
 export const peekPendingProject = () => pendingProject;
 export const clearPendingProject = () => { pendingProject = ''; };
+
+// ポータルから特定のスクラップを開く
+let pendingScrap = '';
+export const openScrapLater = (id: string) => { pendingScrap = id; };
+export const takePendingScrap = () => { const v = pendingScrap; pendingScrap = ''; return v; };
