@@ -10,6 +10,7 @@ import {
   setMembers, sheet, uploadPlan, uploadToProject, UploadItem, userName, visibleProjects,
 } from '../store';
 import { PageProps } from './types';
+import { ProjectDocs, ProjectTrials } from './ProjectInfo';
 import { CadBadge, StatusPill } from './Work';
 
 export const UPLOAD_SECONDS = 3;
@@ -117,7 +118,7 @@ function CreateDialog({ data, setData, me, hl, toast, onClose }: PageProps & { o
   );
 }
 
-type Tab = 'cad' | 'ebom' | 'members' | 'scrap';
+type Tab = 'cad' | 'ebom' | 'docs' | 'trials' | 'scrap' | 'members';
 
 function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
   const { data, setData, me, hl, toast, mark, go, pj, back } = props;
@@ -152,6 +153,8 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
         <div className="tabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === 'cad'} className={tab === 'cad' ? 'on' : ''} onClick={() => setTab('cad')}>CADデータ<span className="count">{cads.length}</span></button>
           <button type="button" role="tab" aria-selected={tab === 'ebom'} className={`${tab === 'ebom' ? 'on' : ''} ${tab !== 'ebom' ? hl('pj-ebom') : ''}`} onClick={() => { setTab('ebom'); if (top) mark('pj-ebom'); }}>EBOM</button>
+          <button type="button" role="tab" aria-selected={tab === 'docs'} className={tab === 'docs' ? 'on' : ''} onClick={() => setTab('docs')}>ドキュメント</button>
+          <button type="button" role="tab" aria-selected={tab === 'trials'} className={tab === 'trials' ? 'on' : ''} onClick={() => setTab('trials')}>試作・試験情報</button>
           <button type="button" role="tab" aria-selected={tab === 'scrap'} className={tab === 'scrap' ? 'on' : ''} onClick={() => setTab('scrap')}>スクラップ<span className="count">{scraps.length}</span></button>
           <button type="button" role="tab" aria-selected={tab === 'members'} className={tab === 'members' ? 'on' : ''} onClick={() => setTab('members')}>メンバーと権限<span className="count">{parseMembers(pj['メンバー']).length}</span></button>
         </div>
@@ -171,6 +174,8 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
             </div>
         )}
         {tab === 'ebom' && <EbomView data={data} top={top} />}
+        {tab === 'docs' && <ProjectDocs data={data} setData={setData} pid={id} user={me.userId} edit={edit} toast={toast} />}
+        {tab === 'trials' && <ProjectTrials data={data} pid={id} />}
         {tab === 'scrap' && (
           <div className="detail-body">
             {scraps.length === 0 ? <p className="muted small">このプロジェクトに紐づいたスクラップはありません。スクラップの画面で、プロジェクトを選ぶと紐づきます。</p>

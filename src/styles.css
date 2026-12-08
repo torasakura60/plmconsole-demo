@@ -495,3 +495,23 @@ pre.xml { margin: 0; padding: 12px 14px; max-height: 420px; overflow: auto; font
 .bom-viewer .viewer-body { margin: 0; }
 .bom-viewer .canvas-host { height: 240px; }
 @media (max-width: 1200px) { .bom-split { grid-template-columns: minmax(0, 1fr); } .bom-detail { border-left: 0; border-top: 1px solid var(--line-2); position: static; max-height: none; } }
+/* プロジェクトのドキュメント・試作・試験 */
+.docs { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 360px; }
+.doc-tree { border-right: 1px solid var(--line-2); padding: 8px 6px; display: flex; flex-direction: column; gap: 1px; }
+.doc-tree form { margin-top: 8px; padding: 0 4px; }
+.doc-tree form .input { min-width: 0; flex: 1; }
+.doc-list { min-width: 0; }
+.doc-body h2 { font-size: 16px; margin: 14px 0 6px; }
+.doc-body h2:first-child { margin-top: 0; }
+.doc-body p, .doc-body li { font-size: 14px; }
+.sheet-grid table { font-size: 13px; }
+.sheet-grid th, .sheet-grid td { border-right: 1px solid var(--line-2); }
+.sheet-grid th { background: #eaf2ea; }
+.sheet-grid .rowno { width: 32px; text-align: center; color: var(--muted); background: #f3f5f6; }
+.tiles.six { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.steps-mini { display: inline-flex; flex-direction: column; gap: 3px; }
+.steps-mini .dots { display: inline-flex; gap: 3px; }
+.steps-mini .dots i { width: 14px; height: 5px; border-radius: 3px; background: var(--line-2); }
+.steps-mini .dots i.on { background: var(--accent); }
+@media (max-width: 900px) { .docs { grid-template-columns: minmax(0, 1fr); } .doc-tree { border-right: 0; border-bottom: 1px solid var(--line-2); } }
+.tiles.six .tile { min-height: 0; padding: 10px 12px; } .tiles.six .tile b { font-size: 22px; white-space: nowrap; }

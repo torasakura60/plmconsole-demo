@@ -448,6 +448,8 @@ export function createProject(src: DemoData, f: ProjectForm, members: Member[], 
   const id = `P-${String(max + 1).padStart(4, '0')}`;
   const list: Member[] = [{ user, perm: '管理者' }, ...members.filter((m) => m.user !== user)];
   d['プロジェクト'] = [...sheet(d, 'プロジェクト'), { プロジェクトID: id, ...f, 管理者: user, メンバー: formatMembers(list), TOPアセンブリ: '', 状態: '進行中', 作成日時: now() }];
+  // ドキュメントのひな形フォルダ（v0.9.3）
+  for (const name of DEFAULT_DOC_FOLDERS) addDocFolderTo(d, id, name, user);
   return { data: d, id };
 }
 
@@ -579,3 +581,19 @@ export function cadMaterial(d: DemoData, file: string): CadMaterial | null {
   const den = DENSITY[mat] ?? 7.85;
   return { 材質: mat, 密度: den, 体積cm3: Math.round(vol * 10) / 10, 質量g: Math.round(vol * den * 10) / 10, 表面処理: FINISH[mat] ?? '', 単位: '部品', 子の数: 0, CAD: String(it['CAD']), 版: it['版'] ?? '' };
 }
+
+// ---- プロジェクトのドキュメント・試作・試験（段階7・設計書 v0.9.3） ----
+export const DEFAULT_DOC_FOLDERS = ['仕様書', 'レビュー会', 'DR', '試作・試験', '議事録'];
+function addDocFolderTo(d: DemoData, pid: string, path: string, user: string) {
+  const rows = sheet(d, 'PJ_文書');
+  if (rows.some((r) => r['プロジェクトID'] === pid && r['種類'] === 'フォルダ' && r['フォルダ'] === path)) return;
+  const max = Math.max(0, ...rows.map((r) => Number(String(r['文書ID']).replace(/\D/g, '')) || 0));
+  d['PJ_文書'] = [...rows, { 文書ID: `D-${String(max + 1).padStart(4, '0')}`, プロジェクトID: pid, フォルダ: path, 名前: path.split('/').pop() ?? path, 種類: 'フォルダ', 更新者: user, 更新日: now().slice(0, 10), 内容: '' }];
+}
+export function addDocFolder(src: DemoData, pid: string, path: string, user: string): DemoData {
+  const d = clone(src);
+  addDocFolderTo(d, pid, path, user);
+  return d;
+}
+/** シートの中身（タブ区切り・改行区切り）を表にする */
+export const parseGrid = (v: unknown) => String(v ?? '').split('\n').filter(Boolean).map((l) => l.split('\t'));
