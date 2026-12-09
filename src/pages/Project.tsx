@@ -65,6 +65,8 @@ export default function Project({ data, setData, me, toast, go }: PageProps) {
     send({ type: 'load', sheets: boardSheets(data) });
   }, [ready, json]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 右の「紐づけ」は細くたたんで、ボードを広く使えるようにする
+  const [folded, setFolded] = useState(false);
   const links = sel ? sheet(data, 'PJ_紐づけ').filter((l) => l['項目ID'] === sel.id) : [];
   const notes = sheet(data, 'ノート').filter((n) => noteAccess(n, me.userId) && Number(n['アーカイブ']) !== 1);
   const mineIds = new Set(scheduleRows(data, pid).map((r) => String(r['項目ID'] ?? '')));
@@ -93,8 +95,15 @@ export default function Project({ data, setData, me, toast, go }: PageProps) {
         <section className="panel board-panel" aria-label="スケジュールボード">
           <iframe ref={frame} title="スケジュールボード" src={`${import.meta.env.BASE_URL}schedule-board.html`} className="board-frame" />
         </section>
+        {folded ? (
+          <aside className="panel link-panel folded" aria-label="紐づけ（たたんだ状態）">
+            <button type="button" className="icon-btn guide-fold" aria-expanded={false} aria-label="紐づけを開く" title="紐づけを開く" onClick={() => setFolded(false)}>«</button>
+            <button type="button" className="guide-vert" onClick={() => setFolded(false)}>紐づけ</button>
+            {sel && <span className="num" title={`「${sel.label}」の紐づけ ${links.length}件`}>{links.length}</span>}
+          </aside>
+        ) : (
         <aside className="panel link-panel" aria-label="紐づけ">
-          <div className="panel-head"><b>紐づけ</b></div>
+          <div className="panel-head row"><b>紐づけ</b><span className="grow" /><button type="button" className="icon-btn guide-fold" aria-expanded={true} aria-label="紐づけをたたむ" title="紐づけをたたむ" onClick={() => setFolded(true)}>»</button></div>
           {!sel ? (
             <div className="detail-body">
               <p className="muted small">ボードのバーをクリックすると、そのバーに紐づいたCADデータとnoteが出ます。</p>
@@ -146,6 +155,7 @@ export default function Project({ data, setData, me, toast, go }: PageProps) {
             </div>
           )}
         </aside>
+        )}
       </div>
     </div>
   );

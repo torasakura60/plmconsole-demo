@@ -539,3 +539,8 @@ pre.xml { margin: 0; padding: 12px 14px; max-height: 420px; overflow: auto; font
 .back-pj { margin-right: 4px; }
 .pj-cards { padding: 0; }
 .pj-cards .note-card { cursor: pointer; font: inherit; }
+
+/* スケジュールの「紐づけ」パネルを細くたたむ */
+.link-panel.folded { flex: 0 0 44px; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 0; }
+.link-panel.folded .guide-vert { writing-mode: vertical-rl; border: 0; background: transparent; color: var(--accent); font-weight: 600; font-size: 12px; letter-spacing: 0.12em; padding: 4px 0; cursor: pointer; }
+.link-panel.folded .num { width: 24px; height: 24px; border-radius: 99px; display: inline-flex; align-items: center; justify-content: center; background: var(--accent); color: #fff; font-family: var(--f-mono); font-size: 12px; }
