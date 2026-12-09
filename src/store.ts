@@ -786,3 +786,78 @@ export function reuploadToProject(src: DemoData, projectId: string, top: string,
   snapshotEbom(d, top, ver, user, 'CADの再登録（設計変更）');
   return d;
 }
+
+// ---- 開発フロー パート②：試作出図の承認 → STEP → 購買 → 試験 → PDF ----
+
+export const FLOW_ROUTE = '試作出図';
+/** 購買手配欄（v1.0）と、開発フローの試験の状況 */
+export const PURCHASE_STEPS = ['手配待ち', '購買手配中', '発注済', '納品済'];
+export const FLOW_TEST_STEPS = ['試験待ち', '試験中', '試験終了'];
+
+function addDocTo(d: DemoData, pid: string, folder: string, name: string, kind: string, html: string, user: string) {
+  addDocFolderTo(d, pid, folder, user);
+  const rows = sheet(d, 'PJ_文書');
+  const max = Math.max(0, ...rows.map((r) => Number(String(r['文書ID']).replace(/\D/g, '')) || 0));
+  const id = `D-${String(max + 1).padStart(4, '0')}`;
+  d['PJ_文書'] = [...rows, { 文書ID: id, プロジェクトID: pid, フォルダ: folder, 名前: name, 種類: kind, 更新者: user, 更新日: now().slice(0, 10), 内容: html }];
+  return id;
+}
+
+/** 設計承認のあと：TOPアセンブリをSTEPに変換して、ドキュメントの「試作・試験」に置く（デモは見本）。ステータスは試作出図済 */
+export function convertToStep(src: DemoData, reqId: string, user: string): DemoData {
+  const d = clone(src);
+  const req = sheet(d, '承認依頼').find((r) => r['依頼ID'] === reqId);
+  const c = req ? cadOf(d, String(req['ファイル名'])) : undefined;
+  if (!req || !c) return src;
+  const pid = String(c['プロジェクト'] ?? '');
+  const file = String(req['ファイル名']);
+  const stp = `${file.replace(/\.[^.]+$/, '')}_v${req['版']}.stp`;
+  const n = descendants(d, file).length;
+  addDocTo(d, pid, '試作・試験', stp, 'STEP',
+    `<h2>STEP変換の結果（見本）</h2><p>${esc(file)} 版${esc(req['版'])} を STEP AP242 に変換しました。購買担当がメーカーへ送るデータです。</p><ul><li>形式：STEP AP242（ISO 10303-242）</li><li>部品数：${n}（共通部品を含む）</li><li>単位：mm</li><li>変換元の承認依頼：${esc(reqId)}</li></ul><p>デモでは中身のない見本です。製品版は変換サーバーが作ります。</p>`, user);
+  req['STEP'] = stp;
+  history(d, file, Number(req['版']), `STEPに変換（${stp}）`, user);
+  const p = projectOf(d, pid);
+  if (p) p['現在のステータス'] = '試作出図済';
+  return d;
+}
+
+/** 購買承認（最終段）のあと：購買手配欄に「手配待ち」の行を作る */
+export function openPurchase(src: DemoData, reqId: string): DemoData {
+  const d = clone(src);
+  const req = sheet(d, '承認依頼').find((r) => r['依頼ID'] === reqId);
+  const c = req ? cadOf(d, String(req['ファイル名'])) : undefined;
+  if (!req || !c || sheet(d, 'PJ_試作').some((r) => r['依頼ID'] === reqId)) return src;
+  const rows = sheet(d, 'PJ_試作');
+  const max = Math.max(0, ...rows.map((r) => Number(String(r['試作ID']).replace(/\D/g, '')) || 0));
+  d['PJ_試作'] = [...rows, { 試作ID: `M-${String(max + 1).padStart(4, '0')}`, プロジェクトID: c['プロジェクト'], 品目: `${c['品名']} 試作一式`, 品番: c['品番'], 発注先: '', 数量: 2, 状況: '手配待ち', 見積依頼日: '', 見積金額: '', 発注日: '', 納期: '', 納品数: 0, 依頼ID: reqId, STEP: req['STEP'] ?? '', 送付日時: '', 納品確認: '' }];
+  return d;
+}
+
+export function updatePurchase(src: DemoData, id: string, patch: Row): DemoData {
+  return updateRow(src, 'PJ_試作', (r) => r['試作ID'] === id, patch);
+}
+
+export type TestForm = { 試験名: string; 種類: string; 装置: string; 開始: string; 終了: string };
+/** 納品を確認して試験申請：試験部に「試験待ち」で届く。ステータスは試験 */
+export function requestTest(src: DemoData, protoId: string, f: TestForm, user: string): DemoData {
+  const d = clone(src);
+  const pr = sheet(d, 'PJ_試作').find((r) => r['試作ID'] === protoId);
+  if (!pr) return src;
+  pr['納品確認'] = `${now()} ${user}`;
+  const rows = sheet(d, 'PJ_試験');
+  const max = Math.max(0, ...rows.map((r) => Number(String(r['試験ID']).replace(/\D/g, '')) || 0));
+  d['PJ_試験'] = [...rows, { 試験ID: `T-${String(max + 1).padStart(4, '0')}`, プロジェクトID: pr['プロジェクトID'], 試験名: f.試験名, 種類: f.種類, 対象: `${pr['品番']} ${pr['品目']}`, 依頼日: now().slice(0, 10), 装置: f.装置, 装置手配: '手配中', 開始: f.開始, 終了: f.終了, 状況: '試験待ち', 判定: '', 結果: '', 結果データ: '', 試作ID: protoId, 依頼者: user, 担当: '' }];
+  const p = projectOf(d, String(pr['プロジェクトID']));
+  if (p) p['現在のステータス'] = '試験';
+  return d;
+}
+export function updateTest(src: DemoData, id: string, patch: Row): DemoData {
+  return updateRow(src, 'PJ_試験', (r) => r['試験ID'] === id, patch);
+}
+/** 試験結果のPDF（プレビューの中身）をドキュメントに保存する */
+export function savePdf(src: DemoData, pid: string, name: string, html: string, user: string): DemoData {
+  const d = clone(src);
+  addDocTo(d, pid, '試作・試験', name, 'PDF', html, user);
+  return d;
+}

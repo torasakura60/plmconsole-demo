@@ -589,3 +589,34 @@ td .was { color: var(--ink-3, #7b8794); text-decoration: line-through; margin-ri
 .revise-box { border: 1px dashed var(--line); border-radius: 8px; padding: 10px 12px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; background: var(--surface-2, #f7f9fa); }
 .guide-steps li.later-first { border-top: 1px dashed var(--line); padding-top: 10px; margin-top: 4px; }
 .guide-steps li.later .tag.warn { margin-left: 4px; }
+
+/* ---- 試験結果のPDF（プレビュー） ---- */
+.tpl-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.tpl-card { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); cursor: pointer; white-space: normal; }
+.tpl-card:hover { border-color: var(--accent); }
+.modal.pdf-modal { width: min(960px, 96vw); max-height: 94vh; }
+.pdf-body { background: #5f6b73; padding: 20px; overflow: auto; display: flex; justify-content: center; }
+.rp-page { position: relative; width: 680px; min-height: 962px; background: #fff; color: #1b1f23; padding: 48px 56px; box-shadow: 0 2px 12px rgba(0,0,0,.35); font-size: 12.5px; line-height: 1.7; white-space: normal; overflow: hidden; flex: none; }
+.rp-page h1 { font-size: 22px; text-align: center; letter-spacing: 0.3em; margin: 18px 0 4px; }
+.rp-page h2 { font-size: 13.5px; border-bottom: 1px solid #1b1f23; margin: 18px 0 6px; padding-bottom: 2px; }
+.rp-sub { text-align: center; margin: 0 0 12px; color: #444; }
+.rp-head { display: flex; justify-content: space-between; font-size: 11.5px; color: #444; border-bottom: 1px solid #ccc; padding-bottom: 4px; }
+.rp-stamps { display: flex; justify-content: flex-end; gap: 0; }
+.rp-stamps div { width: 64px; height: 64px; border: 1px solid #555; margin-left: -1px; display: flex; flex-direction: column; align-items: center; font-size: 10.5px; }
+.rp-stamps small { border-bottom: 1px solid #555; width: 100%; text-align: center; }
+.rp-stamps span { margin-top: 12px; color: #a03226; font-weight: 600; }
+.rp-kv { display: grid; grid-template-columns: 7em 1fr; gap: 2px 12px; margin: 0; }
+.rp-kv dt { color: #555; } .rp-kv dd { margin: 0; }
+.rp-table, .rp-form { width: 100%; min-width: 0; border-collapse: collapse; font-size: 11.5px; }
+.rp-table th, .rp-table td, .rp-form th, .rp-form td { border: 1px solid #888; padding: 3px 6px; white-space: normal; background: #fff; color: #1b1f23; }
+.rp-table th, .rp-form th { background: #eef0f2; font-weight: 600; }
+.rp-form { margin: 8px 0 4px; }
+.rp-judge b { font-size: 14px; color: #1e6b3a; }
+.rp-foot { position: absolute; left: 56px; right: 56px; bottom: 24px; display: flex; justify-content: space-between; font-size: 10.5px; color: #777; border-top: 1px solid #ddd; padding-top: 4px; }
+.rp-foot-note { margin-top: 16px; }
+.rp-watermark { position: absolute; top: 40%; left: 0; right: 0; text-align: center; font-size: 120px; font-weight: 700; color: rgba(160, 50, 38, 0.07); transform: rotate(-24deg); pointer-events: none; }
+.rp-maker h1 { letter-spacing: 0.5em; }
+.rp-mlit h1 { letter-spacing: 0.6em; }
+@media (max-width: 760px) { .tpl-cards { grid-template-columns: 1fr; } .rp-page { width: 100%; padding: 24px; } }
+.wrap-cells td:first-child, .wrap-cells td:last-child, .wrap-cells td:nth-child(2) { white-space: normal; min-width: 120px; }
+.wrap-cells td .row.nowrap { flex-wrap: wrap; }
