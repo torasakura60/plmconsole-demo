@@ -5,7 +5,7 @@ import * as XLSX from 'xlsx';
 export type Row = Record<string, string | number>;
 export type DemoData = Record<string, Row[]>;
 
-export const SHEETS = ['情報', 'ローカルPC', '構成', 'CADデータ', '履歴', 'ユーザ', '承認ルート', '承認依頼', '承認記録', '版履歴', 'CADマスタ', 'ノート', 'コメント', 'PJ_一覧', 'PJ_設定', 'PJ_非稼働日', 'PJ_項目マスタ', 'PJ_ステータスマスタ', 'PJ_紐づけ', 'EBOM', 'プロジェクト', 'スクラップ', 'メーカー', '購入品', 'PJ_文書', 'PJ_試験', 'PJ_試作', '取出', 'SharePoint', 'Teams_チャネル', 'Teams_投稿'] as const;
+export const SHEETS = ['情報', 'ローカルPC', '構成', 'CADデータ', '履歴', 'ユーザ', '承認ルート', '承認依頼', '承認記録', '版履歴', 'CADマスタ', 'ノート', 'コメント', 'PJ_一覧', 'PJ_設定', 'PJ_非稼働日', 'PJ_項目マスタ', 'PJ_ステータスマスタ', 'PJ_紐づけ', 'EBOM', 'プロジェクト', 'スクラップ', 'メーカー', '購入品', 'PJ_文書', 'PJ_試験', 'PJ_試作', '取出', 'SharePoint', 'Teams_チャネル', 'Teams_投稿', 'EBOM_版', 'EBOM_版履歴', 'PJ_雛形'] as const;
 
 export async function loadDemoData(): Promise<DemoData> {
   const base = import.meta.env.BASE_URL;

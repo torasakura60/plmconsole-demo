@@ -5,8 +5,9 @@ import type { ViewFormat } from '../viewer/Viewer';
 import { DemoData, Row } from '../data';
 import { Icon } from '../Icon';
 import { openNoteLater, openProjectLater, openScrapLater, peekPendingProject, clearPendingProject, setReturnProject, takePendingTab } from '../nav';
+import { flowProjectId } from '../guide';
 import {
-  addRow, cadMaterial, cadOf, createProject, isCommon, makerName, newNoteId, noteAccess, purchaseOf, Member, now, parseMembers, PERMS, Perm, projectOf, projectPerm, ProjectForm,
+  addRow, cadMaterial, cadOf, changedLocal, createProject, diffEbom, DiffRow, ebomAt, ebomVersions, isRevised, PROJECT_STATUSES, reuploadToProject, reviseDesign, setProjectStatus, templateBars, templateNames, isCommon, makerName, newNoteId, noteAccess, purchaseOf, Member, now, parseMembers, PERMS, Perm, projectOf, projectPerm, ProjectForm,
   setMembers, sheet, uploadPlan, uploadToProject, UploadItem, userName, visibleProjects,
 } from '../store';
 import { PageProps } from './types';
@@ -31,7 +32,9 @@ export default function Projects(props: PageProps) {
 
   if (pj) return <ProjectDetail {...props} pj={pj} back={() => setOpen('')} />;
 
-  const mineNew = list.filter((p) => p['管理者'] === me.userId && !p['TOPアセンブリ']).slice(-1)[0];
+  // 開発フローの手順がプロジェクトの中にあるときは、そのプロジェクトの行を光らせる
+  const flowId = flowProjectId(data);
+  const rowHl = ['pj-upload', 'pj-ok', 'pj-revise', 'pj-ebom', 'pj-diff', 'pj-note'].map(hl).find(Boolean) ?? '';
   return (
     <div className="page">
       <div className="page-title">
@@ -44,16 +47,16 @@ export default function Projects(props: PageProps) {
         <div className="panel-head"><b>参加しているプロジェクト</b><span className="muted small">{list.length}件・誰でも新しく作れます</span></div>
         <div className="table-wrap">
           <table>
-            <thead><tr><th>プロジェクト名</th><th>機種</th><th>コード</th><th>期間</th><th>管理者</th><th>自分の権限</th><th>CADデータ</th></tr></thead>
+            <thead><tr><th>プロジェクト名</th><th>機種</th><th>コード</th><th>期間</th><th>現在のステータス</th><th>管理者</th><th>自分の権限</th><th>CADデータ</th></tr></thead>
             <tbody>
-              {list.length === 0 && <tr><td colSpan={7} className="muted empty">参加しているプロジェクトはまだありません。「＋ 新規プロジェクト」から作れます。</td></tr>}
+              {list.length === 0 && <tr><td colSpan={8} className="muted empty">参加しているプロジェクトはまだありません。「＋ 新規プロジェクト」から作れます。</td></tr>}
               {list.map((p) => {
                 const id = String(p['プロジェクトID']);
                 const n = sheet(data, 'CADデータ').filter((c) => c['プロジェクト'] === id).length;
                 return (
-                  <tr key={id} className={`clickable ${p === mineNew ? hl('pj-upload') : ''}`} onClick={() => setOpen(id)}>
+                  <tr key={id} className={`clickable ${id === flowId ? rowHl : ''}`} onClick={() => setOpen(id)}>
                     <td><b>{p['プロジェクト名']}</b></td><td>{p['機種']}</td><td className="mono">{p['コード']}</td>
-                    <td className="mono small">{p['開始']} 〜 {p['終了']}</td><td>{userName(data, String(p['管理者']))}</td>
+                    <td className="mono small">{p['開始']} 〜 {p['終了']}</td><td><ProjectStatus s={p['現在のステータス']} /></td><td>{userName(data, String(p['管理者']))}</td>
                     <td>{projectPerm(p, me.userId) ?? <span className="muted">（システム管理者）</span>}</td><td className="mono">{n}件</td>
                   </tr>
                 );
@@ -68,13 +71,16 @@ export default function Projects(props: PageProps) {
 }
 
 function CreateDialog({ data, setData, me, hl, toast, onClose }: PageProps & { onClose: (id?: string) => void }) {
-  const [f, setF] = useState<ProjectForm>({ 機種: 'FS-750', コード: 'FS750', プロジェクト名: 'FS-750 フロントサスペンション開発', 開始: '2027-01-06', 終了: '2027-09-30' });
-  const [members, setM] = useState<Member[]>([{ user: 'taro', perm: '編集' }, { user: 'hanako', perm: '参照' }, { user: 'jiro', perm: '参照' }]);
+  const tpls = templateNames(data);
+  const endOf = (tpl: string, start: string) => { const b = templateBars(data, tpl, start); return b.reduce((m, x) => (x.終了日 > m ? x.終了日 : m), start); };
+  const [f, setF] = useState<ProjectForm>(() => ({ 機種: 'FS-750', コード: 'FS750', プロジェクト名: 'FS-750 フロントサスペンション開発', 開始: '2027-01-06', 終了: endOf('中型', '2027-01-06'), 雛形: tpls.includes('中型') ? '中型' : tpls[0] ?? '' }));
+  const bars = f.雛形 ? templateBars(data, f.雛形, f.開始) : [];
+  const [members, setM] = useState<Member[]>([{ user: 'saburo', perm: '編集' }, { user: 'rokuko', perm: '参照' }, { user: 'shichiro', perm: '参照' }, { user: 'jiro', perm: '参照' }].filter((m) => m.user !== me.userId) as Member[]);
   const [teams, setTeams] = useState({ team: 'TM02', channel: 'CH23' });
   const users = sheet(data, 'ユーザ').filter((u) => u['ユーザID'] !== me.userId && Number(u['有効']) !== 0);
   const ok = f.機種 && f.コード && f.プロジェクト名 && f.開始 && f.終了 && f.開始 <= f.終了;
   const field = (k: keyof ProjectForm, label: string, type = 'text') => (
-    <div className="field"><label htmlFor={`pjf-${k}`}>{label}</label><input id={`pjf-${k}`} className="input" type={type} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></div>
+    <div className="field"><label htmlFor={`pjf-${k}`}>{label}</label><input id={`pjf-${k}`} className="input" type={type} value={f[k] ?? ''} onChange={(e) => setF({ ...f, [k]: e.target.value, ...(k === '開始' && f.雛形 && e.target.value ? { 終了: endOf(f.雛形, e.target.value) } : {}) })} /></div>
   );
   return (
     <div className="modal-back" role="dialog" aria-modal="true" aria-labelledby="pj-new-title">
@@ -87,6 +93,22 @@ function CreateDialog({ data, setData, me, hl, toast, onClose }: PageProps & { o
             <div className="span2">{field('プロジェクト名', 'プロジェクト名')}</div>
             {field('開始', '開始日', 'date')}{field('終了', '終了日', 'date')}
           </div>
+          <b className="small">スケジュール雛形</b>
+          <div className="row wrap">
+            <div className="seg" role="radiogroup" aria-label="スケジュール雛形">
+              {tpls.map((t) => <button key={t} type="button" role="radio" aria-checked={f.雛形 === t} className={f.雛形 === t ? 'on' : ''} onClick={() => setF({ ...f, 雛形: t, 終了: endOf(t, f.開始) })}>{t}</button>)}
+            </div>
+            <span className="muted small">マイルストーンは共通です。規模で日数が変わり、EU向け・アジア向けは認証と現地評価が加わります。</span>
+          </div>
+          {bars.length > 0 && (
+            <div className="tpl-preview table-wrap">
+              <table>
+                <thead><tr><th>マイルストーン</th><th>行</th><th>担当</th><th>日程</th></tr></thead>
+                <tbody>{bars.map((b) => <tr key={b.並び} className={b.区分 === '追加' ? 'extra' : ''}><td>{b.ラベル}{b.区分 === '追加' && <span className="tag small-tag">{f.雛形}で追加</span>}</td><td>{b.行}</td><td>{b.担当}</td><td className="mono small">{b.開始日 === b.終了日 ? b.開始日 : `${b.開始日} 〜 ${b.終了日}`}</td></tr>)}</tbody>
+              </table>
+            </div>
+          )}
+          <p className="muted small">作成すると、この日程がプロジェクトのスケジュールに入ります（あとからスケジュール画面で直せます）。ドキュメントのフォルダ（{'仕様書・レビュー会・DR・試作・試験・議事録'}）と、note・スクラップの置き場もできます。</p>
           <b className="small">Teamsのチャネル</b>
           <TeamsPicker data={data} team={teams.team} channel={teams.channel} idPrefix="pjf-teams" onChange={(team, channel) => setTeams({ team, channel })} />
           <p className="muted small">選んだチャネルの投稿を、プロジェクトの「Teams」タブで読めます。あとから変えることもできます。</p>
@@ -114,13 +136,19 @@ function CreateDialog({ data, setData, me, hl, toast, onClose }: PageProps & { o
           <button type="button" className={`btn primary ${hl('pj-new')}`} disabled={!ok} onClick={() => {
             const r = createProject(data, f, members, me.userId, teams);
             setData(r.data);
-            toast(`プロジェクト「${f.プロジェクト名}」を作りました。あなたが管理者です`);
+            toast(`プロジェクト「${f.プロジェクト名}」を作りました（雛形：${f.雛形 || 'なし'}・ステータス：準備中）。あなたが管理者です`);
             onClose(r.id);
           }}>作成</button>
         </div>
       </div>
     </div>
   );
+}
+
+/** プロジェクトの「現在のステータス」（v1.0） */
+export function ProjectStatus({ s }: { s: unknown }) {
+  const v = String(s ?? '');
+  return v ? <span className={`status-pill st-${v}`}>{v}</span> : <span className="muted small">—</span>;
 }
 
 type Tab = 'cad' | 'ebom' | 'docs' | 'trials' | 'notes' | 'teams' | 'scrap' | 'members';
@@ -157,18 +185,24 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
       <div className="page-title">
         <button type="button" className="btn sm ghost" onClick={back}>← 一覧</button>
         <h1>{pj['プロジェクト名']}</h1>
-        <span className="muted">{pj['機種']}・<span className="mono">{pj['コード']}</span>・<span className="mono">{pj['開始']} 〜 {pj['終了']}</span>・管理者 {userName(data, String(pj['管理者']))}</span>
+        <span className="muted">{pj['機種']}・<span className="mono">{pj['コード']}</span>・<span className="mono">{pj['開始']} 〜 {pj['終了']}</span>・管理者 {userName(data, String(pj['管理者']))}{pj['雛形'] ? `・雛形 ${pj['雛形']}` : ''}</span>
+        {projectPerm(pj, me.userId) === '管理者' ? (
+          <select className="input sm" aria-label="現在のステータス" value={String(pj['現在のステータス'] ?? '')} onChange={(e) => { setData(setProjectStatus(data, id, e.target.value)); toast(`ステータスを「${e.target.value}」にしました`); }}>
+            {!pj['現在のステータス'] && <option value="">—</option>}
+            {PROJECT_STATUSES.map((x) => <option key={x}>{x}</option>)}
+          </select>
+        ) : <ProjectStatus s={pj['現在のステータス']} />}
         <span className="grow" />
         <button type="button" className="btn" onClick={() => { openProjectLater(id); go('project'); }}><Icon name="gantt" size={16} />スケジュール</button>
-        {edit && <button type="button" className={`btn primary ${hl('pj-upload')}`} onClick={() => setPicking(true)}><Icon name="download" size={16} />ローカルPCからアップロード</button>}
+        {edit && <button type="button" className={`btn primary ${hl('pj-upload') || (picking ? '' : hl('pj-revise'))}`} onClick={() => setPicking(true)}><Icon name="download" size={16} />ローカルPCからアップロード</button>}
       </div>
       <section className="panel">
         <div className="tabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === 'cad'} className={tab === 'cad' ? 'on' : ''} onClick={() => setTab('cad')}>CADデータ<span className="count">{cads.length}</span></button>
-          <button type="button" role="tab" aria-selected={tab === 'ebom'} className={`${tab === 'ebom' ? 'on' : ''} ${tab !== 'ebom' ? hl('pj-ebom') : ''}`} onClick={() => { setTab('ebom'); if (top) mark('pj-ebom'); }}>EBOM</button>
+          <button type="button" role="tab" aria-selected={tab === 'ebom'} className={`${tab === 'ebom' ? 'on' : ''} ${tab !== 'ebom' ? hl('pj-ebom') || hl('pj-diff') : ''}`} onClick={() => { setTab('ebom'); if (top) mark('pj-ebom'); }}>EBOM</button>
           <button type="button" role="tab" aria-selected={tab === 'docs'} className={tab === 'docs' ? 'on' : ''} onClick={() => setTab('docs')}>ドキュメント</button>
           <button type="button" role="tab" aria-selected={tab === 'trials'} className={tab === 'trials' ? 'on' : ''} onClick={() => setTab('trials')}>試作・試験情報</button>
-          <button type="button" role="tab" aria-selected={tab === 'notes'} className={tab === 'notes' ? 'on' : ''} onClick={() => setTab('notes')}>note<span className="count">{notes.length}</span></button>
+          <button type="button" role="tab" aria-selected={tab === 'notes'} className={`${tab === 'notes' ? 'on' : hl('pj-note')}`} onClick={() => setTab('notes')}>note<span className="count">{notes.length}</span></button>
           <button type="button" role="tab" aria-selected={tab === 'teams'} className={tab === 'teams' ? 'on' : ''} onClick={() => setTab('teams')}>Teams</button>
           <button type="button" role="tab" aria-selected={tab === 'scrap'} className={tab === 'scrap' ? 'on' : ''} onClick={() => setTab('scrap')}>スクラップ<span className="count">{scraps.length}</span></button>
           <button type="button" role="tab" aria-selected={tab === 'members'} className={tab === 'members' ? 'on' : ''} onClick={() => setTab('members')}>メンバーと権限<span className="count">{parseMembers(pj['メンバー']).length}</span></button>
@@ -188,7 +222,7 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
               {commonUsed.length > 0 && <p className="muted small pad">このほか共通部品 {commonUsed.length}点を参照しています（共通部品の画面で管理）。</p>}
             </div>
         )}
-        {tab === 'ebom' && <EbomView data={data} top={top} />}
+        {tab === 'ebom' && <EbomView data={data} top={top} hl={hl} mark={mark} />}
         {tab === 'docs' && <ProjectDocs data={data} setData={setData} pid={id} user={me.userId} edit={edit} toast={toast} />}
         {tab === 'trials' && <ProjectTrials data={data} pid={id} />}
         {tab === 'notes' && (
@@ -196,7 +230,7 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
             <div className="row">
               <span className="muted small">このプロジェクトに紐づいたnoteです。自分が作ったものと、共有されたものが見えます。</span>
               <span className="grow" />
-              {edit && <button type="button" className="btn sm" onClick={newNote}><Icon name="note" size={14} />このプロジェクトのnoteを作る</button>}
+              {edit && <button type="button" className={`btn sm ${hl('pj-note')}`} onClick={newNote}><Icon name="note" size={14} />このプロジェクトのnoteを作る</button>}
             </div>
             {notes.length === 0 ? <p className="muted small">このプロジェクトに紐づいたnoteはありません。noteの画面で、プロジェクトを選ぶと紐づきます。</p> : (
               <div className="note-cards pj-cards">
@@ -238,7 +272,7 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
         {tab === 'members' && <MembersEditor data={data} setData={setData} pj={pj} me={me.userId} toast={toast} hl={hl} />}
       </section>
 
-      {picking && <PickDialog data={data} user={me.userId} hl={hl} onCancel={() => setPicking(false)} onUpload={(f) => { setPicking(false); setLoading(f); }} />}
+      {picking && <PickDialog data={data} setData={setData} user={me.userId} hl={hl} toast={toast} onCancel={() => setPicking(false)} onUpload={(f) => { setPicking(false); setLoading(f); }} />}
       {loading && (
         <div className="loading-back" role="alertdialog" aria-modal="true" aria-busy="true" aria-labelledby="loading-title">
           <div className="loading-box">
@@ -253,20 +287,32 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
         const plan = uploadPlan(data, confirm);
         const n = plan.filter((x) => x.state === '新規').length;
         const c = plan.filter((x) => x.state === '共通部品（参照）').length;
+        const u = plan.filter((x) => x.state === '更新').length;
+        if (cadOf(data, confirm)) {
+          // 再登録：変わったファイルの版を上げ、EBOMを次の版にする
+          const next = reuploadToProject(data, id, confirm, me.userId);
+          setData(next);
+          setConfirm('');
+          setTab('ebom');
+          toast(`再登録しました（更新 ${u}・新規 ${n}）。EBOMが版${ebomVersions(next, confirm).slice(-1)[0]?.['版'] ?? ''}になりました`);
+          return;
+        }
         setData(uploadToProject(data, id, confirm, me.userId));
         setConfirm('');
         setTab('cad');
-        toast(`${n}ファイルをプロジェクトに登録し、EBOMを作りました${c ? `（共通部品 ${c}点は参照）` : ''}`);
+        toast(`${n}ファイルをプロジェクトに登録し、EBOMの版1を作りました${c ? `（共通部品 ${c}点は参照）` : ''}`);
       }} />}
     </div>
   );
 }
 
-function PickDialog({ data, user, hl, onCancel, onUpload }: { data: DemoData; user: string; hl: (t: string) => string; onCancel: () => void; onUpload: (file: string) => void }) {
+function PickDialog({ data, setData, user, hl, toast, onCancel, onUpload }: { data: DemoData; setData: (d: DemoData) => void; user: string; hl: (t: string) => string; toast: (m: string) => void; onCancel: () => void; onUpload: (file: string) => void }) {
   const mine = sheet(data, 'ローカルPC').filter((r) => (!r['所有者'] || r['所有者'] === user) && Number(r['存在']) !== 0);
   const childSet = new Set(sheet(data, '構成').filter((r) => r['親ファイル']).map((r) => String(r['子ファイル'])));
   const asm = mine.filter((r) => r['区分'] === 'ASSY').sort((a, b) => Number(childSet.has(String(a['ファイル名']))) - Number(childSet.has(String(b['ファイル名']))));
   const [sel, setSel] = useState('');
+  // 設計変更のデモは、FS-750 のTOPが登録済みで、まだ変えていないときだけ出す
+  const canRevise = !!cadOf(data, 'FS750_FRONT_SUSPENSION.CATProduct') && !isRevised(data) && mine.some((r) => r['ファイル名'] === 'FS750_FRONT_SUSPENSION.CATProduct');
   return (
     <div className="modal-back" role="dialog" aria-modal="true" aria-labelledby="pick-title">
       <div className="modal wide">
@@ -277,16 +323,23 @@ function PickDialog({ data, user, hl, onCancel, onUpload }: { data: DemoData; us
             {asm.map((r) => {
               const f = String(r['ファイル名']);
               const isTop = !childSet.has(f);
-              const done = !!cadOf(data, f);
+              const changes = cadOf(data, f) && isTop ? changedLocal(data, f).length + uploadPlan(data, f).filter((x) => x.state === '新規').length : 0;
+              const done = !!cadOf(data, f) && !changes;
               return (
                 <div key={f} role="option" aria-selected={sel === f} tabIndex={0} className={`list-row${sel === f ? ' sel' : ''}${isTop && !done && sel !== f ? ' ' + hl('pj-upload') : ''}${done ? ' gone' : ''}`}
                   onClick={() => !done && setSel(f)} onKeyDown={(e) => { if (!done && (e.key === 'Enter' || e.key === ' ')) setSel(f); }}>
-                  <span className="name"><CadBadge cad={r['CAD']} /><span className="ellipsis">{f}</span>{isTop && <span className="tag accent">TOP</span>}{done && <span className="tag">登録済み</span>}</span>
+                  <span className="name"><CadBadge cad={r['CAD']} /><span className="ellipsis">{f}</span>{isTop && <span className="tag accent">TOP</span>}{done && <span className="tag">登録済み</span>}{changes > 0 && <span className="tag warn">変更あり（再登録）</span>}</span>
                   <span className="muted small">{r['品名']}</span>
                 </div>
               );
             })}
           </div>
+          {canRevise && (
+            <div className="revise-box">
+              <span className="small grow">デモ用：CADで設計を変えたことにします（フェンダ補強プレートを追加、マッドガードを削除、ボルトの員数 4→6、フロントフェンダの材質 ABS→PP）。</span>
+              <button type="button" className={`btn sm ${hl('pj-revise')}`} onClick={() => { setData(reviseDesign(data, user)); toast('ローカルPCのCADを設計変更しました。TOPアセンブリが「変更あり」になります'); }}>CADで設計変更（デモ）</button>
+            </div>
+          )}
         </div>
         <div className="modal-foot">
           <button type="button" className="btn" onClick={onCancel}>キャンセル</button>
@@ -309,16 +362,17 @@ function ConfirmDialog({ data, top, pj, hl, onCancel, onOk }: { data: DemoData; 
       <div className="modal wide tall">
         <div className="modal-head"><h2 id="confirm-title">アップロード対象ファイルの確認</h2></div>
         <div className="modal-body">
-          <p className="muted small">OKを押すと、次のファイルが「{pj['プロジェクト名']}」に登録され、同時にEBOMの構成も作られます。</p>
+          <p className="muted small">{count('更新') ? `OKを押すと、変わったファイルの版が上がり、EBOMが次の版になります（「${pj['プロジェクト名']}」）。` : `OKを押すと、次のファイルが「${pj['プロジェクト名']}」に登録され、同時にEBOMの構成も作られます。`}</p>
           <div className="kv">
             <span>TOPアセンブリ</span><span className="mono">{top}</span>
             <span>新しく登録</span><b className="mono">{count('新規')} 件</b>
             <span>共通部品（参照だけ）</span><span className="mono">{count('共通部品（参照）')} 件</span>
+            {count('更新') > 0 && <><span>更新（版を上げる）</span><b className="mono">{count('更新')} 件</b></>}
             {count('登録済み') > 0 && <><span>登録済み（そのまま）</span><span className="mono">{count('登録済み')} 件</span></>}
             <span>CADの内訳</span><span>{Object.entries(byCad).map(([c, n]) => `${c} ${n}`).join('・')}</span>
           </div>
           <div className="seg" role="radiogroup" aria-label="表示するファイル">
-            {(['all', '新規', '共通部品（参照）'] as const).map((k) => <button key={k} type="button" role="radio" aria-checked={filter === k} className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>{k === 'all' ? `すべて ${plan.length}` : `${k} ${count(k)}`}</button>)}
+            {(['all', '新規', ...(count('更新') ? ['更新'] as const : []), '共通部品（参照）'] as const).map((k) => <button key={k} type="button" role="radio" aria-checked={filter === k} className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>{k === 'all' ? `すべて ${plan.length}` : `${k} ${count(k)}`}</button>)}
           </div>
           <div className="table-wrap confirm-table">
             <table>
@@ -326,7 +380,7 @@ function ConfirmDialog({ data, top, pj, hl, onCancel, onOk }: { data: DemoData; 
               <tbody>
                 {shown.map((x) => (
                   <tr key={x.file}><td className="ellipsis">{x.file}</td><td>{x.item?.['品名']}</td><td><CadBadge cad={x.item?.['CAD']} /></td>
-                    <td>{x.state === '新規' ? <span className="tag accent">新規登録</span> : x.state === '共通部品（参照）' ? <span className="tag">共通部品を参照</span> : <span className="tag">登録済み</span>}</td></tr>
+                    <td>{x.state === '新規' ? <span className="tag accent">新規登録</span> : x.state === '更新' ? <span className="tag warn">更新（版を上げる）</span> : x.state === '共通部品（参照）' ? <span className="tag">共通部品を参照</span> : <span className="tag">登録済み</span>}</td></tr>
                 ))}
               </tbody>
             </table>
@@ -334,7 +388,7 @@ function ConfirmDialog({ data, top, pj, hl, onCancel, onOk }: { data: DemoData; 
         </div>
         <div className="modal-foot">
           <button type="button" className="btn" onClick={onCancel}>キャンセル</button>
-          <button type="button" className={`btn primary ${hl('pj-ok')}`} onClick={onOk}>OK</button>
+          <button type="button" className={`btn primary ${hl('pj-ok') || hl('pj-upload')}`} onClick={onOk}>OK</button>
         </div>
       </div>
     </div>
@@ -342,8 +396,10 @@ function ConfirmDialog({ data, top, pj, hl, onCancel, onOk }: { data: DemoData; 
 }
 
 /** EBOM（読み取り）：プロジェクトのTOPアセンブリから作った構成 */
-function EbomView({ data, top }: { data: DemoData; top: string }) {
+function EbomView({ data, top, hl, mark }: { data: DemoData; top: string; hl: (t: string) => string; mark: (e: string) => void }) {
   const rows = sheet(data, 'EBOM').filter((r) => r['製品'] === top);
+  const vers = ebomVersions(data, top).map((r) => Number(r['版']));
+  const [mode, setMode] = useState<'tree' | 'diff'>('tree');
   const kids = useMemo(() => {
     const m = new Map<string, Row[]>();
     for (const r of rows) { const k = String(r['親行ID'] ?? ''); m.set(k, [...(m.get(k) ?? []), r]); }
@@ -375,10 +431,18 @@ function EbomView({ data, top }: { data: DemoData; top: string }) {
   };
   const made = String(sheet(data, '情報').find((r) => r['項目'] === `EBOM作成:${top}`)?.['値'] ?? '');
   const ver = String(sheet(data, '情報').find((r) => r['項目'] === `EBOM版:${top}`)?.['値'] ?? '') || '1';
+  const modeSwitch = (
+    <div className="seg" role="radiogroup" aria-label="EBOMの表示">
+      <button type="button" role="radio" aria-checked={mode === 'tree'} className={mode === 'tree' ? 'on' : ''} onClick={() => setMode('tree')}>構成</button>
+      <button type="button" role="radio" aria-checked={mode === 'diff'} disabled={vers.length < 2} title={vers.length < 2 ? '版が2つ以上になると比べられます' : undefined} className={`${mode === 'diff' ? 'on' : ''} ${mode !== 'diff' && vers.length >= 2 ? hl('pj-diff') : ''}`} onClick={() => { setMode('diff'); mark('pj-diff'); }}>変化点View</button>
+    </div>
+  );
+  if (mode === 'diff' && vers.length >= 2) return <EbomDiff data={data} top={top} vers={vers} modeSwitch={modeSwitch} />;
   return (
     <div>
       <div className="toolbar">
-        <span className="muted small">{rows.length}行・EBOM 版{ver}・作業中{made ? `・作成 ${made.split(' ').slice(0, 2).join(' ')}` : ''}</span>
+        {modeSwitch}
+        <span className="muted small">{rows.length}行・EBOM 版{ver}{vers.length > 1 ? `（版は ${vers.join('・')}）` : ''}・作業中{made ? `・作成 ${made.split(' ').slice(0, 2).join(' ')}` : ''}</span>
         <span className="grow" />
         <button type="button" className="btn sm" onClick={() => setOpen(new Set(rows.filter((r) => (kids.get(String(r['行ID'])) ?? []).length).map((r) => String(r['行ID']))))}>すべて開く</button>
         <button type="button" className="btn sm" onClick={() => setOpen(new Set([String(root['行ID'])]))}>1階層だけ</button>
@@ -395,6 +459,54 @@ function EbomView({ data, top }: { data: DemoData; top: string }) {
         </aside>
       </div>
       <p className="muted small pad">品目や属性の編集、XMLの作成はBOMエディターで行います。</p>
+    </div>
+  );
+}
+
+/** 変化点View（v1.0）：2つの版のEBOMを比べる。追加=緑、削除=赤、変更=黄 */
+function EbomDiff({ data, top, vers, modeSwitch }: { data: DemoData; top: string; vers: number[]; modeSwitch: JSX.Element }) {
+  const [a, setA] = useState(vers[vers.length - 2]);
+  const [b, setB] = useState(vers[vers.length - 1]);
+  const [only, setOnly] = useState(false);
+  const diff = useMemo(() => diffEbom(ebomAt(data, top, a), ebomAt(data, top, b)), [data, top, a, b]);
+  const n = (k: DiffRow['kind']) => diff.filter((x) => x.kind === k).length;
+  const shown = only ? diff.filter((x) => x.kind) : diff;
+  const info = (v: number) => ebomVersions(data, top).find((r) => Number(r['版']) === v);
+  const cell = (x: DiffRow, col: string) => {
+    const nv = x.b?.[col]; const ov = x.a?.[col];
+    if (x.kind === '変更' && x.changed.includes(col)) return <><span className="was">{String(ov ?? '') || '（なし）'}</span><b>{String(nv ?? '') || '（なし）'}</b></>;
+    return String((x.b ?? x.a)?.[col] ?? '');
+  };
+  return (
+    <div>
+      <div className="toolbar wrap">
+        {modeSwitch}
+        <label className="small" htmlFor="diff-a">比べる版</label>
+        <select id="diff-a" className="input sm" value={a} onChange={(e) => setA(Number(e.target.value))}>{vers.map((v) => <option key={v} value={v}>版{v}</option>)}</select>
+        <span className="small">→</span>
+        <select aria-label="新しい版" className="input sm" value={b} onChange={(e) => setB(Number(e.target.value))}>{vers.map((v) => <option key={v} value={v}>版{v}</option>)}</select>
+        <label className="small row nowrap"><input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} />変化点だけ</label>
+        <span className="grow" />
+        <span className="diff-legend"><span><i className="add" />追加 {n('追加')}</span><span><i className="del" />削除 {n('削除')}</span><span><i className="mod" />変更 {n('変更')}</span></span>
+      </div>
+      <p className="muted small pad">版{a}：{String(info(a)?.['メモ'] ?? '')}（{String(info(a)?.['作成日時'] ?? '')}）　→　版{b}：{String(info(b)?.['メモ'] ?? '')}（{String(info(b)?.['作成日時'] ?? '')}）</p>
+      {a === b ? <p className="muted small pad">違う版を選ぶと、変化点が出ます。</p> : (
+        <div className="table-wrap bom-wrap">
+          <table className="bom diff-table">
+            <thead><tr><th>品番</th><th>品名</th><th>員数</th><th>手配区分</th><th>材質</th><th>変化</th></tr></thead>
+            <tbody>
+              {shown.map((x) => (
+                <tr key={x.key} className={x.kind === '追加' ? 'diff-add' : x.kind === '削除' ? 'diff-del' : x.kind === '変更' ? 'diff-mod' : ''}>
+                  <td><span className="bom-name" style={{ paddingLeft: x.depth * 16 }}><span className="mono">{cell(x, '品番')}</span></span></td>
+                  <td className="name-cell">{cell(x, '品名')}</td><td className="mono">{cell(x, '員数')}</td><td>{cell(x, '手配区分')}</td><td>{cell(x, '材質')}</td>
+                  <td>{x.kind ? <span className={`diff-kind k-${x.kind}`}>{x.kind}{x.kind === '変更' ? `（${x.changed.join('・')}）` : ''}</span> : ''}</td>
+                </tr>
+              ))}
+              {shown.length === 0 && <tr><td colSpan={6} className="muted empty">変化点はありません。</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

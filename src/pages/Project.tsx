@@ -9,7 +9,7 @@ import { CadBadge, StatusPill } from './Work';
 const BOARD_SHEETS = ['一覧', '設定', '非稼働日', '項目マスタ', 'ステータスマスタ'];
 type Sel = { id: string; label: string; row: string; cat: string; s: string; e: string };
 
-export default function Project({ data, setData, me, toast, go }: PageProps) {
+export default function Project({ data, setData, me, toast, go, hl }: PageProps) {
   const frame = useRef<HTMLIFrameElement>(null);
   const latest = useRef(data);
   latest.current = data;
@@ -20,7 +20,8 @@ export default function Project({ data, setData, me, toast, go }: PageProps) {
   const projects = visibleProjects(data, me.userId);
   const [pid, setPid] = useState(() => {
     const p = peekPendingProject(); clearPendingProject();
-    return p || String((projects.find((x) => x['プロジェクトID'] === FS_PROJECT) ?? projects[0])?.['プロジェクトID'] ?? '');
+    // 既定は見本のフロントサスペンション開発。見られないユーザーは、いちばん新しいプロジェクト
+    return p || String((projects.find((x) => x['プロジェクトID'] === FS_PROJECT) ?? projects[projects.length - 1])?.['プロジェクトID'] ?? '');
   });
   const pidRef = useRef(pid);
   pidRef.current = pid;
@@ -130,9 +131,10 @@ export default function Project({ data, setData, me, toast, go }: PageProps) {
                   </div>
                 );
               })}
-              <select className="input sm" aria-label="CADデータを紐づける" value="" onChange={(e) => add('CAD', e.target.value)}>
+              <select className={`input sm ${hl('link-cad')}`} aria-label="CADデータを紐づける" value="" onChange={(e) => add('CAD', e.target.value)}>
                 <option value="">＋ CADデータを紐づける</option>
-                {sheet(data, 'CADデータ').filter((c) => !links.some((l) => l['対象'] === c['ファイル名'])).slice(0, 200).map((c) => <option key={String(c['ファイル名'])} value={String(c['ファイル名'])}>{c['ファイル名']}（{c['品名']}）</option>)}
+                {/* このプロジェクトのCADデータ（TOPアセンブリが先頭）。なければ全体から */}
+                {(() => { const own = sheet(data, 'CADデータ').filter((c) => c['プロジェクト'] === pid); const top = String(pj?.['TOPアセンブリ'] ?? ''); return own.length ? [...own.filter((c) => c['ファイル名'] === top), ...own.filter((c) => c['ファイル名'] !== top)] : sheet(data, 'CADデータ'); })().filter((c) => !links.some((l) => l['対象'] === c['ファイル名'])).slice(0, 200).map((c) => <option key={String(c['ファイル名'])} value={String(c['ファイル名'])}>{c['ファイル名']}（{c['品名']}）</option>)}
               </select>
               <b className="small">note</b>
               {links.filter((l) => l['種類'] === 'note').map((l) => {

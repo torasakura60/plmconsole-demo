@@ -544,3 +544,46 @@ pre.xml { margin: 0; padding: 12px 14px; max-height: 420px; overflow: auto; font
 .link-panel.folded { flex: 0 0 44px; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 0; }
 .link-panel.folded .guide-vert { writing-mode: vertical-rl; border: 0; background: transparent; color: var(--accent); font-weight: 600; font-size: 12px; letter-spacing: 0.12em; padding: 4px 0; cursor: pointer; }
 .link-panel.folded .num { width: 24px; height: 24px; border-radius: 99px; display: inline-flex; align-items: center; justify-content: center; background: var(--accent); color: #fff; font-family: var(--f-mono); font-size: 12px; }
+
+/* ---- 開発フロー（v1.0）：ユーザー切り替え・役割タグ・雛形・変化点View ---- */
+.scen-chip-flow { background: #1d4552; color: #cfe3e9; }
+.scen-chip-free { background: #3a2c5c; color: #ddd0f5; }
+.persona-switch select.input.sm.dark { background: #17323b; color: var(--bar-text); border-color: #2d5866; min-width: 190px; }
+.who-tag { display: inline-block; font-size: 11px; line-height: 1.6; padding: 0 7px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); white-space: nowrap; vertical-align: 1px; }
+.who-lead { background: #e8eef9; color: #2a4f8f; }
+.who-designer { background: var(--accent-soft); color: var(--accent); }
+.who-buyer { background: #fbf0dc; color: #8a5a00; }
+.who-tester { background: #efe8f7; color: #5b3a8a; }
+.flow-steps li { margin-bottom: 2px; }
+.flow-steps li > span:first-child { margin-right: 6px; }
+.persona-pick { display: flex; flex-direction: column; gap: 6px; flex-grow: 1; }
+.persona-opt { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.persona-opt.on { border-color: var(--accent); background: var(--accent-soft); }
+.persona-opt b { min-width: 6em; }
+.guide-steps li.later { opacity: 0.55; }
+.status-pill { display: inline-block; font-size: 12px; padding: 1px 9px; border-radius: 99px; background: #eef2f5; color: var(--ink-2); white-space: nowrap; }
+.status-pill.st-準備中 { background: #eef2f5; color: #55626e; }
+.status-pill.st-DR1前 { background: #e8eef9; color: #2a4f8f; }
+.status-pill.st-試作出図済 { background: #fbf0dc; color: #8a5a00; }
+.status-pill.st-試験 { background: #efe8f7; color: #5b3a8a; }
+.status-pill.st-最終レビュー { background: #fdecea; color: #a03226; }
+.status-pill.st-出図 { background: #e5f4ea; color: #1e6b3a; }
+.tpl-preview { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.tpl-preview table { font-size: 12.5px; }
+.tpl-preview tr.extra td { background: #fffbea; }
+/* 変化点View：追加=緑、削除=赤、変更=黄 */
+.diff-legend { display: inline-flex; gap: 10px; font-size: 12px; align-items: center; }
+.diff-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 4px; }
+.diff-add, .diff-legend .add { background: #dff3e4; }
+.diff-del, .diff-legend .del { background: #fbe0dd; }
+.diff-mod, .diff-legend .mod { background: #fff4c7; }
+tr.diff-add td { background: #dff3e4; }
+tr.diff-del td { background: #fbe0dd; color: #8a2a20; }
+tr.diff-del td .mono, tr.diff-del td.name-cell { text-decoration: line-through; }
+tr.diff-mod td { background: #fff4c7; }
+td .was { color: var(--ink-3, #7b8794); text-decoration: line-through; margin-right: 4px; }
+.diff-kind { font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 4px; }
+.diff-kind.k-追加 { color: #1e6b3a; background: #c6ead0; }
+.diff-kind.k-削除 { color: #a03226; background: #f6c9c3; }
+.diff-kind.k-変更 { color: #7a5b00; background: #ffe58f; }
+.revise-box { border: 1px dashed var(--line); border-radius: 8px; padding: 10px 12px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; background: var(--surface-2, #f7f9fa); }
