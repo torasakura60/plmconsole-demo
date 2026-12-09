@@ -16,6 +16,7 @@ import { ProjectTeams, TeamsPicker } from './ProjectTeams';
 import { CadBadge, StatusPill } from './Work';
 
 export const UPLOAD_SECONDS = 3;
+export const CREATE_SECONDS = 2;
 
 // 3Dビューワ（three.js）は大きいので、EBOMで品目を選んだときだけ読み込む
 const Viewer = lazy(() => import('../viewer/Viewer'));
@@ -77,6 +78,7 @@ function CreateDialog({ data, setData, me, hl, toast, onClose }: PageProps & { o
   const bars = f.雛形 ? templateBars(data, f.雛形, f.開始) : [];
   const [members, setM] = useState<Member[]>([{ user: 'saburo', perm: '編集' }, { user: 'rokuko', perm: '参照' }, { user: 'shichiro', perm: '参照' }, { user: 'jiro', perm: '参照' }].filter((m) => m.user !== me.userId) as Member[]);
   const [teams, setTeams] = useState({ team: 'TM02', channel: 'CH23' });
+  const [busy, setBusy] = useState(false);
   const users = sheet(data, 'ユーザ').filter((u) => u['ユーザID'] !== me.userId && Number(u['有効']) !== 0);
   const ok = f.機種 && f.コード && f.プロジェクト名 && f.開始 && f.終了 && f.開始 <= f.終了;
   const field = (k: keyof ProjectForm, label: string, type = 'text') => (
@@ -133,14 +135,28 @@ function CreateDialog({ data, setData, me, hl, toast, onClose }: PageProps & { o
         </div>
         <div className="modal-foot">
           <button type="button" className="btn" onClick={() => onClose()}>キャンセル</button>
-          <button type="button" className={`btn primary ${hl('pj-new')}`} disabled={!ok} onClick={() => {
-            const r = createProject(data, f, members, me.userId, teams);
-            setData(r.data);
-            toast(`プロジェクト「${f.プロジェクト名}」を作りました（雛形：${f.雛形 || 'なし'}・ステータス：準備中）。あなたが管理者です`);
-            onClose(r.id);
+          <button type="button" className={`btn primary ${hl('pj-new')}`} disabled={!ok || busy} onClick={() => {
+            // 2秒の処理中画面のあとで作る（スケジュール・フォルダ・note・スクラップの置き場を用意している体）
+            setBusy(true);
+            window.setTimeout(() => {
+              const r = createProject(data, f, members, me.userId, teams);
+              setData(r.data);
+              toast(`プロジェクト「${f.プロジェクト名}」を作りました（雛形：${f.雛形 || 'なし'}・ステータス：準備中）。あなたが管理者です`);
+              onClose(r.id);
+            }, CREATE_SECONDS * 1000);
           }}>作成</button>
         </div>
       </div>
+      {busy && (
+        <div className="loading-back" role="alertdialog" aria-modal="true" aria-busy="true" aria-labelledby="creating-title">
+          <div className="loading-box">
+            <span className="spinner" aria-hidden="true" />
+            <b id="creating-title">プロジェクトを作成中…</b>
+            <span className="muted small">スケジュール（雛形：{f.雛形 || 'なし'}）・ドキュメントのフォルダ・note・スクラップの置き場を用意しています</span>
+            <div className="bar"><div className="fill-anim" style={{ animationDuration: `${CREATE_SECONDS}s` }} /></div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

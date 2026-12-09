@@ -242,8 +242,14 @@ function Guide({ guide, page, persona, go, switchTo }: { guide: ReturnType<typeo
   }
   return (
     <aside className="guide" aria-label="操作ガイド">
-      <div className="guide-head"><span className="eyebrow">操作ガイド</span><span className="grow" /><span className="mono muted">{Math.min(guide.index + 1, total)} / {total}</span>{fold}</div>
+      <div className="guide-head"><span className="eyebrow">操作ガイド</span><span className="grow" /><span className="mono muted">{reached ? `${guide.built}まで完了` : `${guide.index + 1} / ${total}`}</span>{fold}</div>
       <div className="bar"><div style={{ width: `${(guide.index / total) * 100}%` }} /></div>
+      {reached && (
+        <div className="guide-done">
+          <b>手順{guide.built}まで完了しました</b>
+          <span>手順{guide.built + 1}「{guide.steps[guide.built]?.title}」から先は、まだ作っている途中です（次のパートで追加します）。今は手順{guide.built + 1}へ進めないので、上のバーでユーザーを切り替えて、ここまでの画面を自由に触ってください。</span>
+        </div>
+      )}
       <ol className="guide-steps">
         {guide.steps.map((st, i) => {
           const who = personaOf(st.who);
@@ -268,10 +274,13 @@ function Guide({ guide, page, persona, go, switchTo }: { guide: ReturnType<typeo
               </li>
             );
           }
-          return <li key={st.title} className={st.later ? 'later' : ''}><span className="num">{i + 1}</span><span>{st.title} {tag}{st.later ? <span className="muted small">（次のパートで作ります）</span> : null}</span></li>;
+          if (st.later && i === guide.built) {
+            // 作っていない手順の先頭：ここで止まることがわかるように区切る
+            return <li key={st.title} className="later later-first"><span className="num">{i + 1}</span><span>{st.title} {tag}<span className="tag warn">準備中</span><span className="muted small">ここから先は次のパートで作ります</span></span></li>;
+          }
+          return <li key={st.title} className={st.later ? 'later' : ''}><span className="num">{i + 1}</span><span>{st.title} {tag}{st.later ? <span className="tag warn">準備中</span> : null}</span></li>;
         })}
       </ol>
-      {reached && <div className="guide-done"><b>ここまで操作できます</b><span>承認申請から先（購買・試験・PDF出力・最終レビュー・出図）は、次のパートで作ります。いまは上のバーでユーザーを切り替えて、自由に画面を触れます。</span></div>}
     </aside>
   );
 }
