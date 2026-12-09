@@ -61,7 +61,7 @@ export const SCENARIOS: ScenarioDef[] = [
     steps: [
       { who: 'lead', text: 'プロジェクトを作成（スケジュール雛形・権限・Teams）' },
       { who: 'designer', text: 'CADを登録してEBOMを作成、再登録で版2、変化点Viewで比較' },
-      { who: 'designer', text: 'スケジュール・note・スクラップをCADに紐づけ' },
+      { who: 'designer', text: 'スケジュールとnoteをCADに紐づけ' },
       { who: 'designer', text: '承認申請（試作出図）→ 設計責任者が設計承認' },
       { who: 'buyer', text: '購買が承認してメーカーへ手配（手配待ち→発注済→納品済）' },
       { who: 'designer', text: '納品を確認して試験申請' },
