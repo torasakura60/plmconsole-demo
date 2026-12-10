@@ -709,3 +709,4 @@ td .was { color: var(--ink-3, #7b8794); text-decoration: line-through; margin-ri
 .cp-spec-edit .k.changed { color: var(--accent); font-weight: 700; }
 .cp-spec-edit .k.changed::after { content: ' ●'; font-size: 9px; }
 .warn { color: #b3261e; }
+.mywork-panel { margin-bottom: 16px; } .mywork-panel .kb-wrap { padding: 0 12px 12px; }

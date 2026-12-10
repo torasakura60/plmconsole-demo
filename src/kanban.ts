@@ -85,7 +85,7 @@ export function canDrag(d: DemoData, card: Row, to: string, user: string): { ok:
   return { ok: true, submit: j > i ? mv.submit : undefined };
 }
 
-/** カードの次の手番の役割（印の 🔴 自分の番 に使う）。最後の列なら null */
+/** カードの次の手番の役割（印の 🔴 自分の担当 に使う）。最後の列なら null */
 export function turnOf(card: Row): Role | null {
   const mv = moveOf(card['レーン'] as Lane, String(card['列']));
   return mv?.who ?? null;
@@ -161,4 +161,17 @@ export function clearDesignChange(src: DemoData, id: string): DemoData {
   const c = cardOf(d, id);
   if (c) c['設計変更あり'] = 0;
   return d;
+}
+
+/** 自分のプロジェクト：メンバーになっている、自分が担当のカードがある、
+ *  または試作管理係・試験部なら自分のレーンのカードがあるプロジェクト */
+export function isMyProject(d: DemoData, pid: string, user: string) {
+  const p = sheet(d, 'プロジェクト').find((x) => x['プロジェクトID'] === pid);
+  if (!p) return false;
+  if (String(p['メンバー'] ?? '').split(',').some((m) => m.split(':')[0] === user)) return true;
+  const cs = cardsOf(d, pid);
+  if (cs.some((c) => c['担当者'] === user)) return true;
+  const set = String(sheet(d, 'ユーザ').find((u) => u['ユーザID'] === user)?.['権限セット'] ?? '');
+  const lane = set === '試作管理係' || set === '試作管理上長' ? '試作手配' : set === '試験部担当' ? '試験' : '';
+  return !!lane && cs.some((c) => c['レーン'] === lane);
 }

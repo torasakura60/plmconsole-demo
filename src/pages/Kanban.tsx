@@ -4,7 +4,7 @@ import { Fragment, useState } from 'react';
 import { DemoData, Row } from '../data';
 import { openProjectLater } from '../nav';
 import {
-  addDesignCard, autoStatus, canDrag, cardOf, cardsOf, clearDesignChange, isLate, isMyTurn, Lane, LANE_COLUMNS, LANES, linksOf, moveCard, moveOf, nextCol, rolesOf, ROLE_LABEL, turnOf,
+  addDesignCard, autoStatus, canDrag, cardOf, cardsOf, clearDesignChange, isLate, isMyProject, isMyTurn, Lane, LANE_COLUMNS, LANES, linksOf, moveCard, moveOf, nextCol, rolesOf, ROLE_LABEL, turnOf,
 } from '../kanban';
 import { PROJECT_STATUSES, projectName, projectOf, projectPerm, setProjectStatus, sheet, userName, visibleProjects } from '../store';
 import { PageProps } from './types';
@@ -15,6 +15,7 @@ export function ProjectBoard({ data, setData, me, toast, open, hlId, hlClass }: 
   const [drag, setDrag] = useState('');
   const [over, setOver] = useState('');
   const [hideDone, setHideDone] = useState(false);
+  const [onlyMyPj, setOnlyMyPj] = useState(false);
   const list = visibleProjects(data, me.userId).filter((p) => !hideDone || p['状態'] !== '完了');
   const canMove = (p: Row | undefined) => !!p && projectPerm(p, me.userId) === '管理者';
   const drop = (status: string) => {
@@ -30,11 +31,12 @@ export function ProjectBoard({ data, setData, me, toast, open, hlId, hlClass }: 
       <div className="row kb-tools">
         <span className="muted small">カードをドラッグして、ステータスを手で動かせます（プロジェクトの管理者だけ）。中のカードが進むと、自動でも進みます。</span>
         <span className="grow" />
+        <label className="check small"><input type="checkbox" checked={onlyMyPj} onChange={(e) => setOnlyMyPj(e.target.checked)} />🔴 自分のプロジェクトだけ</label>
         <label className="check small"><input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />完了したプロジェクトを隠す</label>
       </div>
       <div className="kb-board pj-board" role="list" aria-label="プロジェクトのカンバン">
         {PROJECT_STATUSES.map((st) => {
-          const items = list.filter((p) => (p['現在のステータス'] || '準備中') === st);
+          const items = list.filter((p) => (p['現在のステータス'] || '準備中') === st && (!onlyMyPj || isMyProject(data, String(p['プロジェクトID']), me.userId)));
           const dragP = projectOf(data, drag);
           const allowed = !!drag && canMove(dragP) && dragP?.['現在のステータス'] !== st;
           return (
@@ -45,7 +47,7 @@ export function ProjectBoard({ data, setData, me, toast, open, hlId, hlClass }: 
                 {items.map((p) => {
                   const id = String(p['プロジェクトID']);
                   const cs = cardsOf(data, id);
-                  const mine = cs.filter((c) => isMyTurn(data, c, me.userId)).length;
+                  const mine = isMyProject(data, id, me.userId);
                   const late = cs.filter(isLate).length;
                   const auto = autoStatus(data, id);
                   return (
@@ -57,7 +59,7 @@ export function ProjectBoard({ data, setData, me, toast, open, hlId, hlClass }: 
                         <span className="kb-lanes">{LANES.map((l) => { const n = cs.filter((c) => c['レーン'] === l); if (!n.length) return null; const last = LANE_COLUMNS[l].slice(-1)[0]; return <span key={l} className="mono small">{l} {n.filter((c) => c['列'] === last).length}/{n.length}</span>; })}</span>
                       )}
                       <span className="kb-badges">
-                        {mine > 0 && <span className="kbb my">🔴 自分の番 {mine}</span>}
+                        {mine && <span className="kbb my">🔴 自分のプロジェクト</span>}
                         {late > 0 && <span className="kbb late">⏰ 遅れ {late}</span>}
                         {p['状態'] === '完了' && <span className="kbb">完了</span>}
                         {cs.length > 0 && auto !== (p['現在のステータス'] || '準備中') && <span className="kbb muted" title="中のカードから決めたステータス">自動なら {auto}</span>}
@@ -90,7 +92,7 @@ function CardTile({ data, card, me, dragging, onDragStart, onDragEnd, onOpen, sh
       <b className="kb-title">{card['タイトル']}</b>
       {card['対象CAD'] ? <span className="mono small ellipsis">{String(card['対象CAD'])}{card['版'] ? ` 版${card['版']}` : ''}</span> : null}
       <span className="kb-badges">
-        {mine && <span className="kbb my">🔴 自分の番</span>}
+        {mine && <span className="kbb my">🔴 自分の担当</span>}
         {isLate(card) && <span className="kbb late">⏰ 遅れ</span>}
         {card['予定日'] ? <span className="kbb">📅 {String(card['予定日']).slice(5).replace('-', '/')}</span> : null}
         {mv?.wf && !req && <span className="kbb wf">🔒 承認待ち</span>}
@@ -225,7 +227,7 @@ export function CardBoard(props: PageProps & { pid: string }) {
     <div className={`kb-wrap${sel ? ' with-panel' : ''}`}>
       <div className="kb-main">
         <div className="row kb-tools">
-          <label className="check small"><input type="checkbox" checked={onlyMine} onChange={(e) => setOnlyMine(e.target.checked)} />🔴 自分の番だけ</label>
+          <label className="check small"><input type="checkbox" checked={onlyMine} onChange={(e) => setOnlyMine(e.target.checked)} />🔴 自分の担当だけ</label>
           <span className="muted small">プロジェクトのステータス：自動なら「{autoStatus(data, pid)}」・いまは「{p?.['現在のステータス'] || '準備中'}」</span>
           <span className="grow" />
           {roles.length === 0 && <span className="muted small">このプロジェクトは見るだけです</span>}
@@ -271,6 +273,7 @@ function AddCardDialog({ data, pid, onClose, onAdd }: { data: DemoData; pid: str
 
 // ---------------------------------------------------------------- 自分の仕事（プロジェクト横断）
 
+/** 自分の仕事（ポータルの中に出す）：すべてのプロジェクトからカードを集める。「自分のプロジェクトだけ」で絞る */
 export function MyWork(props: PageProps) {
   const { data, me } = props;
   const [drag, setDrag] = useState('');
@@ -278,18 +281,17 @@ export function MyWork(props: PageProps) {
   const [pid, setPid] = useState('');
   const drop = useDropHandler(props);
   const set = String(sheet(data, 'ユーザ').find((u) => u['ユーザID'] === me.userId)?.['権限セット'] ?? '');
-  // 試作管理係・上長は試作手配のカード、試験部は試験のカードをすべて。設計者は「自分の番」のカード
+  // 試作管理係・上長は試作手配のカード、試験部は試験のカードだけ
   const laneOnly: Lane | null = set === '試作管理係' || set === '試作管理上長' ? '試作手配' : set === '試験部担当' ? '試験' : null;
-  const projects = visibleProjects(data, me.userId).filter((p) => p['状態'] !== '完了');
+  const [onlyMine, setOnlyMine] = useState(true);
+  const projects = visibleProjects(data, me.userId).filter((p) => p['状態'] !== '完了' && (!onlyMine || isMyProject(data, String(p['プロジェクトID']), me.userId)));
   const ids = new Set(projects.map((p) => String(p['プロジェクトID'])));
-  const [onlyMine, setOnlyMine] = useState(!laneOnly);
   let cards = sheet(data, 'カンバン').filter((c) => ids.has(String(c['プロジェクトID'])) && (!pid || c['プロジェクトID'] === pid));
   if (laneOnly) cards = cards.filter((c) => c['レーン'] === laneOnly);
-  if (onlyMine) cards = cards.filter((c) => isMyTurn(data, c, me.userId));
   const lanes = laneOnly ? [laneOnly] : LANES.filter((l) => cards.some((c) => c['レーン'] === l));
   return (
-    <div className="page">
-      <div className="page-title"><h1>自分の仕事</h1><span className="muted">すべてのプロジェクトから、{laneOnly ? `${laneOnly}のカード` : '自分の番のカード'}を集めて見ます</span></div>
+    <section className="panel mywork-panel" aria-label="自分の仕事">
+      <div className="panel-head"><b>自分の仕事</b><span className="muted small">すべてのプロジェクトから{laneOnly ? `${laneOnly}の` : ''}カードを集めています</span></div>
       <div className={`kb-wrap${sel ? ' with-panel' : ''}`}>
         <div className="kb-main">
           <div className="row kb-tools">
@@ -299,10 +301,10 @@ export function MyWork(props: PageProps) {
                 {projects.map((p) => <option key={String(p['プロジェクトID'])} value={String(p['プロジェクトID'])}>{p['プロジェクト名']}</option>)}
               </select>
             </label>
-            <label className="check small"><input type="checkbox" checked={onlyMine} onChange={(e) => setOnlyMine(e.target.checked)} />🔴 自分の番だけ</label>
+            <label className="check small"><input type="checkbox" checked={onlyMine} onChange={(e) => { setOnlyMine(e.target.checked); setPid(''); }} />🔴 自分のプロジェクトだけ</label>
             <span className="grow" /><span className="muted small">{cards.length}枚</span>
           </div>
-          {lanes.length === 0 && <div className="empty-big"><p>いま、あなたの番のカードはありません。</p></div>}
+          {lanes.length === 0 && <div className="empty-big"><p>いま、表示するカードはありません。</p></div>}
           {lanes.map((l) => (
             <section key={l} className={`kb-lane lane-${l}`} aria-label={`${l}のレーン`}>
               <h3 className="kb-lane-title"><span className={`lane-tag lane-${l}`}>{l}</span></h3>
@@ -312,7 +314,7 @@ export function MyWork(props: PageProps) {
         </div>
         {sel && <CardPanel {...props} id={sel} onClose={() => setSel('')} onOpenCard={setSel} openProject />}
       </div>
-    </div>
+    </section>
   );
 }
 

@@ -42,7 +42,7 @@ export default function Inbox(props: PageProps) {
 
   return (
     <div className="page">
-      <div className="page-title"><h1>承認</h1><span className="muted">「承認待ち」には自分の番が来た依頼が並びます。承認すると次の段の承認者へ自動で回付されます。「承認申請」から自分の申請を出せます</span></div>
+      <div className="page-title"><h1>承認</h1><span className="muted">「承認待ち」には自分が承認する依頼が並びます。承認すると次の段の承認者へ自動で回付されます。「承認申請」から自分の申請を出せます</span></div>
       <div className="split inbox">
         <section className="panel inbox-list" aria-label="依頼の一覧">
           <div className="tabs" role="tablist">

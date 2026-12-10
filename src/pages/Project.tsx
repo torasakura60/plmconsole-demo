@@ -2,10 +2,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Row } from '../data';
 import { clearPendingProject, openNoteLater, peekPendingProject } from '../nav';
-import { addRow, cadOf, FS_PROJECT, noteAccess, projectOf, removeRows, scheduleRows, setScheduleRows, sheet, visibleProjects } from '../store';
+import { addRow, cadOf, noteAccess, projectOf, removeRows, scheduleRows, setScheduleRows, sheet, visibleProjects } from '../store';
+import { isMyProject } from '../kanban';
 import { PageProps } from './types';
 import { CadBadge, StatusPill } from './Work';
 
+/** プロジェクトの選択で「すべてのスケジュール」を表す値 */
+const ALL = '__all__';
 const BOARD_SHEETS = ['一覧', '設定', '非稼働日', '項目マスタ', 'ステータスマスタ'];
 type Sel = { id: string; label: string; row: string; cat: string; s: string; e: string };
 
@@ -17,12 +20,12 @@ export default function Project({ data, setData, me, toast, go, hl }: PageProps)
   const [ready, setReady] = useState(false);
   const [sel, setSel] = useState<Sel | null>(null);
   const [error, setError] = useState('');
-  const projects = visibleProjects(data, me.userId);
-  const [pid, setPid] = useState(() => {
-    const p = peekPendingProject(); clearPendingProject();
-    // 既定は見本のフロントサスペンション開発。見られないユーザーは、いちばん新しいプロジェクト
-    return p || String((projects.find((x) => x['プロジェクトID'] === FS_PROJECT) ?? projects[projects.length - 1])?.['プロジェクトID'] ?? '');
-  });
+  // 既定は「すべてのスケジュール」（見るだけ）。プロジェクトを選ぶと、そのプロジェクトの日程を直せる
+  const [onlyMine, setOnlyMine] = useState(false);
+  const projects = visibleProjects(data, me.userId).filter((p) => !onlyMine || isMyProject(data, String(p['プロジェクトID']), me.userId));
+  const [pid, setPid] = useState(() => { const p = peekPendingProject(); clearPendingProject(); return p || ALL; });
+  const listRef = useRef(projects);
+  listRef.current = projects;
   const pidRef = useRef(pid);
   pidRef.current = pid;
   const pj = projectOf(data, pid);
@@ -30,10 +33,32 @@ export default function Project({ data, setData, me, toast, go, hl }: PageProps)
   // ボードにはそのプロジェクトの行だけを渡す。プロジェクト名もボードの見出しに出す
   const strip = (rows: Row[]) => rows.map(({ プロジェクトID: _omit, ...r }) => r); // eslint-disable-line @typescript-eslint/no-unused-vars
   const boardSheets = (d: typeof data) => {
+    if (pidRef.current === ALL) return allSheets(d);
     const p = projectOf(d, pidRef.current);
     let rows = strip(scheduleRows(d, pidRef.current));
     if (!rows.length && p) rows = [{ スケジュールID: 'R1', 親スケジュールID: '', 種別: '見出し', 担当: '', 対象名: String(p['プロジェクト名']), Status: '' }];
     const set = sheet(d, 'PJ_設定').map((r) => (r['項目'] === 'プロジェクト名' && p ? { ...r, 値: String(p['プロジェクト名']) } : r.項目 === 'プロジェクト開始日' && p ? { ...r, 値: String(p['開始']) } : r));
+    return { 一覧: rows, 設定: set, ...Object.fromEntries(BOARD_SHEETS.slice(2).map((n) => [n, sheet(d, `PJ_${n}`)])) };
+  };
+  // すべてのスケジュール：プロジェクトごとに見出しを付けてつなげる。IDが重ならないよう頭にプロジェクトIDを付ける
+  const allSheets = (d: typeof data) => {
+    const rows: Row[] = [];
+    // 日程のあるプロジェクトだけ。プロジェクトの見出しがないときは足す
+    const withRows = listRef.current.filter((p) => scheduleRows(d, String(p['プロジェクトID'])).length > 0);
+    for (const p of withRows) {
+      const id = String(p['プロジェクトID']);
+      const pre = (v: unknown) => (v ? `${id}:${v}` : '');
+      const own = strip(scheduleRows(d, id));
+      const tops = own.filter((r) => !r['親スケジュールID']);
+      let head = '';
+      if (!(tops.length === 1 && tops[0]['種別'] === '見出し')) {
+        head = pre('H');
+        rows.push({ スケジュールID: head, 親スケジュールID: '', 種別: '見出し', 担当: '', 対象名: `${p['プロジェクト名']}（${p['機種']}）`, Status: '' });
+      }
+      for (const r of own) rows.push({ ...r, スケジュールID: pre(r['スケジュールID']), 親スケジュールID: r['親スケジュールID'] ? pre(r['親スケジュールID']) : head, 対象名: !r['親スケジュールID'] && !head ? `${p['プロジェクト名']}（${p['機種']}）` : r['対象名'], 項目ID: pre(r['項目ID']), 先行項目ID: pre(r['先行項目ID']) });
+    }
+    const start = rows.map((r) => String(r['開始日'] ?? '')).filter(Boolean).sort()[0] ?? '';
+    const set = sheet(d, 'PJ_設定').map((r) => (r['項目'] === 'プロジェクト名' ? { ...r, 値: 'すべてのスケジュール' } : r.項目 === 'プロジェクト開始日' && start ? { ...r, 値: start } : r));
     return { 一覧: rows, 設定: set, ...Object.fromEntries(BOARD_SHEETS.slice(2).map((n) => [n, sheet(d, `PJ_${n}`)])) };
   };
   const send = (m: object) => frame.current?.contentWindow?.postMessage({ dst: 'schedule-board', ...m }, '*');
@@ -44,8 +69,9 @@ export default function Project({ data, setData, me, toast, go, hl }: PageProps)
       if (!m || m.src !== 'schedule-board' || e.source !== frame.current?.contentWindow) return;
       if (m.type === 'ready') setReady(true);
       if (m.type === 'error') setError(m.message);
-      if (m.type === 'select') setSel(m.id ? m : null);
-      if (m.type === 'save') {
+      // すべてのスケジュールでは、バーのIDの頭のプロジェクトIDを外して扱う
+      if (m.type === 'select') setSel(m.id ? { ...m, id: pidRef.current === ALL ? String(m.id).split(':').slice(1).join(':') : m.id } : null);
+      if (m.type === 'save' && pidRef.current !== ALL) {
         const sh = m.sheets as Record<string, Row[]>;
         // 設定はプロジェクト名を差し込んで渡しているので戻さない（共通のまま）
         const others = Object.fromEntries(BOARD_SHEETS.slice(2).filter((n) => sh[n]).map((n) => [`PJ_${n}`, sh[n]]));
@@ -59,18 +85,18 @@ export default function Project({ data, setData, me, toast, go, hl }: PageProps)
   }, [setData]);
 
   // ボードに予定を渡す。ボードで変えたもの以外（リセットやExcel読み込み）で変わったときも渡し直す
-  const json = pid + JSON.stringify(scheduleRows(data, pid));
+  const json = pid === ALL ? ALL + projects.map((p) => String(p['プロジェクトID'])).join(',') + JSON.stringify(sheet(data, 'PJ_一覧')) : pid + JSON.stringify(scheduleRows(data, pid));
   useEffect(() => {
     if (!ready || json === lastJson.current) return;
     lastJson.current = json;
-    send({ type: 'load', sheets: boardSheets(data) });
+    send({ type: 'load', sheets: boardSheets(data), ro: pid === ALL });
   }, [ready, json]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 右の「紐づけ」は細くたたんで、ボードを広く使えるようにする
   const [folded, setFolded] = useState(false);
   const links = sel ? sheet(data, 'PJ_紐づけ').filter((l) => l['項目ID'] === sel.id) : [];
   const notes = sheet(data, 'ノート').filter((n) => noteAccess(n, me.userId) && Number(n['アーカイブ']) !== 1);
-  const mineIds = new Set(scheduleRows(data, pid).map((r) => String(r['項目ID'] ?? '')));
+  const mineIds = new Set((pid === ALL ? sheet(data, 'PJ_一覧').filter((r) => projects.some((p) => p['プロジェクトID'] === r['プロジェクトID'])) : scheduleRows(data, pid)).map((r) => String(r['項目ID'] ?? '')));
   const allLinks = sheet(data, 'PJ_紐づけ').filter((l) => mineIds.has(String(l['項目ID'])));
   const add = (kind: 'CAD' | 'note', target: string) => {
     if (!sel || !target) return;
@@ -81,16 +107,18 @@ export default function Project({ data, setData, me, toast, go, hl }: PageProps)
   return (
     <div className="page">
       <div className="page-title">
-        <h1>スケジュール</h1><span className="muted">プロジェクトの中の日程を組み、バー（項目）にCADデータやnoteを紐づけます</span>
+        <h1>スケジュール</h1><span className="muted">{pid === ALL ? 'すべてのプロジェクトの日程を並べて見ます（見るだけ）。直すときはプロジェクトを選びます' : 'プロジェクトの中の日程を組み、バー（項目）にCADデータやnoteを紐づけます'}</span>
         <span className="grow" />
         <span className="row nowrap">
-          <label htmlFor="sch-pj" className="small">プロジェクト</label>
+          <label htmlFor="sch-pj" className="small">表示</label>
           <select id="sch-pj" className="input sm" value={pid} onChange={(e) => { setSel(null); setPid(e.target.value); }}>
+            <option value={ALL}>すべてのスケジュール</option>
             {projects.map((p) => <option key={String(p['プロジェクトID'])} value={String(p['プロジェクトID'])}>{p['プロジェクト名']}（{p['機種']}）</option>)}
           </select>
+          <label className="check small"><input type="checkbox" checked={onlyMine} onChange={(e) => { setOnlyMine(e.target.checked); setSel(null); if (e.target.checked && pid !== ALL && !isMyProject(data, pid, me.userId)) setPid(ALL); }} />🔴 自分のプロジェクトだけ</label>
         </span>
       </div>
-      {!pj && <p className="muted">参加しているプロジェクトがありません。</p>}
+      {pid !== ALL && !pj && <p className="muted">参加しているプロジェクトがありません。</p>}
       {error && <p className="error" role="alert">スケジュールの読み込みでエラー：{error}</p>}
       <div className="split project">
         <section className="panel board-panel" aria-label="スケジュールボード">
@@ -111,7 +139,7 @@ export default function Project({ data, setData, me, toast, go, hl }: PageProps)
               <b className="small">紐づけのあるバー</b>
               {[...new Set(allLinks.map((l) => String(l['項目ID'])))].map((id) => {
                 const r = sheet(data, 'PJ_一覧').find((x) => x['項目ID'] === id);
-                return <button key={id} type="button" className="pick" onClick={() => send({ type: 'select', id })}><span>{r?.['ラベル'] || id}</span><span className="muted small">{allLinks.filter((l) => l['項目ID'] === id).length}件</span></button>;
+                return <button key={id} type="button" className="pick" onClick={() => send({ type: 'select', id: pid === ALL ? `${sheet(data, 'PJ_一覧').find((x) => x['項目ID'] === id)?.['プロジェクトID']}:${id}` : id })}><span>{r?.['ラベル'] || id}</span><span className="muted small">{allLinks.filter((l) => l['項目ID'] === id).length}件</span></button>;
               })}
             </div>
           ) : (

@@ -41,21 +41,20 @@ const m = {
   work: { id: 'work', label: '作業フォルダ', icon: 'cube', stage: 2 },
   inbox: { id: 'inbox', label: '承認', icon: 'check', stage: 3 },
   // カンバン版（v1.1）。part は作るパート（①〜⑤）
-  mywork: { id: 'mywork', label: '自分の仕事', icon: 'check', stage: 2 },
   protoList: { id: 'protoList', label: '試作手配の一覧', icon: 'send', stage: 4 },
   purchase: { id: 'purchase', label: '購入品View', icon: 'layers', stage: 0 },
   testList: { id: 'testList', label: '試験の一覧', icon: 'route', stage: 4 },
   booking: { id: 'booking', label: '試験機の予約状況', icon: 'gantt', stage: 4 },
 };
 /** 試作管理係・試作管理 上長のメニュー（設計書 v1.1 §11.6-9.5：担当部分だけ） */
-const protoMenu = [m.portal, m.mywork, m.projects, m.protoList, m.purchase];
+const protoMenu = [m.portal, m.projects, m.protoList, m.purchase];
 
 export const PERSONAS: Persona[] = [
-  { id: 'lead', title: '設計責任者', person: '設計 太郎', userId: 'taro', dept: '設計一部', menu: [m.portal, m.mywork, m.projects, m.inbox, m.project, m.common, m.search, m.bom, m.note, m.scrap] },
-  { id: 'designer', title: '設計担当者', person: '設計 三郎', userId: 'saburo', dept: '設計一部', menu: [m.portal, m.mywork, m.projects, m.inbox, m.project, m.work, m.search, m.common, m.bom, m.note, m.scrap] },
+  { id: 'lead', title: '設計責任者', person: '設計 太郎', userId: 'taro', dept: '設計一部', menu: [m.portal, m.projects, m.inbox, m.project, m.common, m.search, m.bom, m.note, m.scrap] },
+  { id: 'designer', title: '設計担当者', person: '設計 三郎', userId: 'saburo', dept: '設計一部', menu: [m.portal, m.projects, m.inbox, m.project, m.work, m.search, m.common, m.bom, m.note, m.scrap] },
   { id: 'buyer', title: '試作管理係', person: '試作 六子', userId: 'rokuko', dept: '試作管理課', menu: protoMenu, pages: [m.inbox] },
   { id: 'chief', title: '試作管理 上長', person: '試作 八郎', userId: 'hachiro', dept: '試作管理課 課長', menu: protoMenu, pages: [m.inbox] },
-  { id: 'tester', title: '試験部', person: '試験 七郎', userId: 'shichiro', dept: '試験部', menu: [m.portal, m.mywork, m.projects, m.testList, m.booking], pages: [m.inbox] },
+  { id: 'tester', title: '試験部', person: '試験 七郎', userId: 'shichiro', dept: '試験部', menu: [m.portal, m.projects, m.testList, m.booking], pages: [m.inbox] },
   { id: 'approver', title: '承認者', person: '承認 花子', userId: 'hanako', dept: '設計一部 課長', menu: [m.portal, m.inbox, m.projects, m.search, m.common, m.project, m.note, m.scrap] },
   {
     id: 'admin', title: '管理者', person: '管理 一郎', userId: 'ichiro', dept: '情報システム部',

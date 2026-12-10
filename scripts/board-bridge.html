@@ -6,7 +6,7 @@
 (function () {
   document.documentElement.dataset.theme = 'light';
   const css = document.createElement('style');
-  css.textContent = '.bar .file,[data-scr="file"],#themeSeg{display:none!important}';
+  css.textContent = 'header.bar,.bar .file,[data-scr="file"],#themeSeg{display:none!important}';
   document.head.appendChild(css);
   const SHEETS = ['一覧', '設定', '非稼働日', '項目マスタ', 'ステータスマスタ'];
   let loading = false, timer = 0, lastSel = null;
@@ -24,6 +24,7 @@
         applyState(R.state);
         CUR = { name: 'PLM_Demo.xlsx', handle: null, mod: 0, extra: [] };
         isDirty = false; syncNoout(); info();
+        if (typeof setRO === 'function') setRO(!!m.ro);
         document.querySelector('[data-scr="gantt"]').click();
       } catch (err) { post({ type: 'error', message: String((err && err.message) || err) }); }
       loading = false;

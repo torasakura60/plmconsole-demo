@@ -23,6 +23,8 @@ function toXml(rows: Row[], top: string, meta: { partNo: string; name: string; v
       if (r['材質']) el.setAttribute('material', String(r['材質']));
       el.setAttribute('source', r['出所'] === '手動' ? 'manual' : 'cad');
       if (r['CADファイル']) el.setAttribute('cadFile', String(r['CADファイル']));
+      if (r['種類']) el.setAttribute('itemKind', String(r['種類']));
+      if (r['備考']) el.setAttribute('note', String(r['備考']));
       parent.appendChild(el);
       add(el, String(r['行ID']));
     });
@@ -77,6 +79,17 @@ export default function Bom({ data, setData, me, toast }: PageProps) {
     toast(`「${parent['品名']}」の下に手動の品目を足しました。品番と品名を入れてください`);
   };
 
+  // CADにない品目（油脂・ラベル・梱包材・書類など）を、場所と中身を決めて足す
+  const [adding, setAdding] = useState(false);
+  const addItem = (f: Row) => {
+    const n = Math.max(0, ...rows.map((r) => Number(String(r['行ID']).replace(/\D/g, '')) || 0)) + 1;
+    setData(addRow(data, 'EBOM', { 製品: top, 行ID: `E${String(n).padStart(4, '0')}`, 並び: n, 出所: '手動', CADファイル: '', 構成パス: '', ...f }));
+    const parent = rows.find((r) => r['行ID'] === f['親行ID']);
+    setOpen(new Set(open).add(String(f['親行ID'])));
+    setAdding(false);
+    toast(`「${parent?.['品名'] ?? ''}」の下に「${f['品名']}」を追加しました（CADにない品目・手動）`);
+  };
+
   const line = (r: Row, depth: number): JSX.Element => {
     const id = String(r['行ID']);
     const ch = kidsOf(id);
@@ -98,7 +111,7 @@ export default function Bom({ data, setData, me, toast }: PageProps) {
           <td><select className="cell" aria-label={`${r['品名']}の手配区分`} value={String(r['手配区分'] ?? '')} onChange={(e) => set(id, { 手配区分: e.target.value })}>{PROC.map((p) => <option key={p}>{p}</option>)}</select></td>
           <td><input className="cell" aria-label={`${r['品名']}の材質`} value={String(r['材質'] ?? '')} onChange={(e) => set(id, { 材質: e.target.value })} /></td>
           <td>
-            {manual ? <span className="src manual">手動</span> : <span className="src cad"><CadBadge cad={cadOf(data, String(r['CADファイル']))?.['CAD'] ?? localOf(data, String(r['CADファイル']))?.['CAD']} />CAD</span>}
+            {manual ? <span className="src manual" title={String(r['備考'] ?? '')}>手動{r['種類'] ? `・${r['種類']}` : ''}</span> : <span className="src cad"><CadBadge cad={cadOf(data, String(r['CADファイル']))?.['CAD'] ?? localOf(data, String(r['CADファイル']))?.['CAD']} />CAD</span>}
             {r['差分'] ? <span className={`diff ${gone ? 'del' : ''}`}>{String(r['差分'])}</span> : null}
           </td>
           <td className="row-acts">
@@ -144,6 +157,7 @@ export default function Bom({ data, setData, me, toast }: PageProps) {
           <div className="panel-head">
             <b>EBOM</b><span className="muted small">{rows.length}行・手動 {rows.filter((r) => r['出所'] === '手動').length}{diffs ? `・差分 ${diffs}` : ''}</span>
             <span className="grow" />
+            <button type="button" className="btn sm primary" onClick={() => setAdding(true)}>＋ CADにない品目を追加</button>
             <button type="button" className="btn sm" onClick={() => setOpen(new Set(rows.filter((r) => kidsOf(String(r['行ID'])).length).map((r) => String(r['行ID']))))}>すべて開く</button>
             <button type="button" className="btn sm" onClick={() => setOpen(new Set([String(topRow['行ID'])]))}>1階層だけ</button>
             <label className="inline"><input type="checkbox" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} />差分と手動だけ</label>
@@ -173,6 +187,7 @@ export default function Bom({ data, setData, me, toast }: PageProps) {
           <pre className="xml" aria-label="作ったXML">{xml}</pre>
         </section>
       )}
+      {adding && topRow && <AddItemDialog places={rows.filter((r) => r === topRow || kidsOf(String(r['行ID'])).length > 0)} topId={String(topRow['行ID'])} onCancel={() => setAdding(false)} onAdd={addItem} />}
       {sending && (
         <div className="loading-back" role="alertdialog" aria-modal="true" aria-busy={sending === 'busy'} aria-labelledby="mc-title">
           <div className="loading-box">
@@ -182,6 +197,54 @@ export default function Bom({ data, setData, me, toast }: PageProps) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+const KINDS = ['油脂・ケミカル', 'ラベル・銘板', '梱包材', '取扱説明書・書類', '組立用の副資材', 'その他'];
+const SAMPLE: Record<string, { 品名: string; 手配区分: string; 材質: string }> = {
+  '油脂・ケミカル': { 品名: 'フォークオイル G10', 手配区分: '購入', 材質: '' },
+  'ラベル・銘板': { 品名: '注意ラベル', 手配区分: '購入', 材質: 'PET' },
+  '梱包材': { 品名: '梱包箱', 手配区分: '購入', 材質: '段ボール' },
+  '取扱説明書・書類': { 品名: '取扱説明書', 手配区分: '内製', 材質: '' },
+  '組立用の副資材': { 品名: 'ねじロック剤', 手配区分: '購入', 材質: '' },
+  'その他': { 品名: '', 手配区分: '購入', 材質: '' },
+};
+/** CADにない品目を追加するダイアログ */
+function AddItemDialog({ places, topId, onCancel, onAdd }: { places: Row[]; topId: string; onCancel: () => void; onAdd: (f: Row) => void }) {
+  const [f, setF] = useState<Row>({ 親行ID: topId, 種類: KINDS[0], 品番: '', ...SAMPLE[KINDS[0]], 員数: 1, 備考: '' });
+  const ok = String(f['品名'] ?? '').trim() && Number(f['員数']) > 0;
+  const inp = (k: string, label: string, type = 'text') => (
+    <div className="field"><label htmlFor={`ai-${k}`}>{label}</label><input id={`ai-${k}`} className="input" type={type} value={String(f[k] ?? '')} onChange={(e) => setF({ ...f, [k]: type === 'number' ? Number(e.target.value) : e.target.value })} /></div>
+  );
+  return (
+    <div className="modal-back" role="dialog" aria-modal="true" aria-labelledby="ai-title">
+      <div className="modal">
+        <div className="modal-head"><h2 id="ai-title">CADにない品目を追加</h2></div>
+        <div className="modal-body">
+          <p className="muted small">油脂やラベル、梱包材、書類など、CADにはないけれど手配や生産に要る品目をEBOMに足します。CADの変更を取り込んでも消えません。</p>
+          <div className="field"><label htmlFor="ai-place">追加する場所（この下に入ります）</label>
+            <select id="ai-place" className="input" value={String(f['親行ID'])} onChange={(e) => setF({ ...f, 親行ID: e.target.value })}>
+              {places.map((r) => <option key={String(r['行ID'])} value={String(r['行ID'])}>{r['品番']} {r['品名']}</option>)}
+            </select>
+          </div>
+          <div className="field"><span className="lbl">種類</span>
+            <div className="chips">{KINDS.map((k) => <button key={k} type="button" className={`chip-btn${f['種類'] === k ? ' on' : ''}`} aria-pressed={f['種類'] === k} onClick={() => setF({ ...f, 種類: k, ...SAMPLE[k] })}>{k}</button>)}</div>
+          </div>
+          <div className="form-grid">
+            {inp('品番', '品番（空欄なら手配時に採番）')}{inp('品名', '品名')}
+            {inp('員数', '員数', 'number')}
+            <div className="field"><label htmlFor="ai-proc">手配区分</label>
+              <select id="ai-proc" className="input" value={String(f['手配区分'])} onChange={(e) => setF({ ...f, 手配区分: e.target.value })}>{PROC.map((p) => <option key={p}>{p}</option>)}</select>
+            </div>
+            {inp('材質', '材質')}{inp('備考', '備考')}
+          </div>
+        </div>
+        <div className="modal-foot">
+          <button type="button" className="btn" onClick={onCancel}>キャンセル</button>
+          <button type="button" className="btn primary" disabled={!ok} onClick={() => onAdd(f)}>追加する</button>
+        </div>
+      </div>
     </div>
   );
 }

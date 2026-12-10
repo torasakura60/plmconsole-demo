@@ -1,13 +1,15 @@
-// ポータル（設計書 v0.9）：承認依頼・note（最近／お気に入り＝ピン）・スクラップの3つだけを出す
+// ポータル（設計書 v0.9 → v1.1）：自分の仕事（カンバン）・承認依頼・note（最近／お気に入り＝ピン）・スクラップ
 import { DemoData, Row } from '../data';
 import { openNoteLater, openScrapLater } from '../nav';
 import { cadOf, currentApprovers, noteAccess, requestSteps, sheet, userName } from '../store';
 import { PageProps } from './types';
 import { canOpen } from '../scenarios';
+import { MyWork } from './Kanban';
 
 const recent = (rows: Row[], key: string) => rows.slice().sort((a, b) => String(b[key]).localeCompare(String(a[key])));
 
-export default function Portal({ data, me, go }: PageProps) {
+export default function Portal(props: PageProps) {
+  const { data, me, go } = props;
   const reqs = sheet(data, '承認依頼');
   const waiting = reqs.filter((r) => currentApprovers(data, r).includes(me.userId));
   const mine = recent(reqs.filter((r) => r['依頼者'] === me.userId), '依頼日時').slice(0, 5);
@@ -25,7 +27,8 @@ export default function Portal({ data, me, go }: PageProps) {
 
   return (
     <div className="page">
-      <div className="page-title"><h1>ポータル</h1><span className="muted">{me.person}さんの{hasNote ? '承認依頼・note・スクラップ' : '承認依頼'}</span></div>
+      <div className="page-title"><h1>ポータル</h1><span className="muted">{me.person}さんの{hasNote ? '仕事・承認依頼・note・スクラップ' : '仕事・承認依頼'}</span></div>
+      <MyWork {...props} />
       <div className="portal-grid">
         <section className="panel">
           <div className="panel-head"><b>承認依頼</b><span className="grow" />{hasInbox && <button type="button" className="btn sm ghost" onClick={() => go('inbox')}>承認へ</button>}</div>
