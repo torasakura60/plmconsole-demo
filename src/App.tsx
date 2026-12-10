@@ -37,7 +37,16 @@ export default function App() {
 }
 
 function Brand() {
-  return <span className="brand">PLM<i>console</i></span>;
+  return (
+    <span className="brand-row">
+      <span className="brand">PLM<i>console</i></span>
+      <span className="brand-sep" aria-hidden="true" />
+      <span className="brand-dp" aria-label="DesignPilot">
+        <svg className="dp-mark" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M15.8 8.2 13.4 13.4 8.2 15.8 10.6 10.6Z" fill="currentColor" /></svg>
+        <span>Design<b>Pilot</b></span>
+      </span>
+    </span>
+  );
 }
 
 function Home(p: {
