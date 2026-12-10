@@ -12,7 +12,7 @@ export function now() {
 }
 
 export const sheet = (d: DemoData, name: string): Row[] => d[name] ?? [];
-const clone = (d: DemoData): DemoData => Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v.map((r) => ({ ...r }))]));
+export const clone = (d: DemoData): DemoData => Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v.map((r) => ({ ...r }))]));
 
 export function info(d: DemoData, key: string) {
   return String(sheet(d, '情報').find((r) => r['項目'] === key)?.['値'] ?? '');
@@ -437,21 +437,23 @@ export function parseMembers(v: unknown): Member[] {
 export const formatMembers = (list: Member[]) => list.map((m) => `${m.user}:${m.perm}`).join(',');
 export const projectPerm = (p: Row | undefined, user: string): Perm | null => (p ? parseMembers(p['メンバー']).find((m) => m.user === user)?.perm ?? null : null);
 
-/** 見られるプロジェクト：メンバーになっているもの。システム管理者はすべて */
+/** 見られるプロジェクト：メンバーになっているもの */
 export function visibleProjects(d: DemoData, user: string) {
-  const admin = sheet(d, 'ユーザ').find((u) => u['ユーザID'] === user)?.['権限セット'] === 'システム管理者';
-  return sheet(d, 'プロジェクト').filter((p) => admin || projectPerm(p, user));
+  // システム管理者と、試作管理係・試作管理 上長・試験部はすべて見られる（試作管理係・試験部は見るだけ、v1.1）
+  const set = String(sheet(d, 'ユーザ').find((u) => u['ユーザID'] === user)?.['権限セット'] ?? '');
+  const all = ['システム管理者', '試作管理係', '試作管理上長', '試験部担当'].includes(set);
+  return sheet(d, 'プロジェクト').filter((p) => all || projectPerm(p, user));
 }
 export const projectName = (d: DemoData, id: unknown) => String(projectOf(d, String(id ?? ''))?.['プロジェクト名'] ?? '');
 
 export type ProjectForm = { 機種: string; コード: string; プロジェクト名: string; 開始: string; 終了: string; 雛形?: string };
 /** 新規プロジェクト：誰でも作れる。作った人がそのプロジェクトの管理者になる */
-export function createProject(src: DemoData, f: ProjectForm, members: Member[], user: string, teams: { team: string; channel: string } = { team: '', channel: '' }): { data: DemoData; id: string } {
+export function createProject(src: DemoData, f: ProjectForm, members: Member[], user: string): { data: DemoData; id: string } {
   const d = clone(src);
   const max = Math.max(0, ...sheet(d, 'プロジェクト').map((p) => Number(String(p['プロジェクトID']).replace(/\D/g, '')) || 0));
   const id = `P-${String(max + 1).padStart(4, '0')}`;
   const list: Member[] = [{ user, perm: '管理者' }, ...members.filter((m) => m.user !== user)];
-  d['プロジェクト'] = [...sheet(d, 'プロジェクト'), { プロジェクトID: id, ...f, 雛形: f.雛形 ?? '', 管理者: user, メンバー: formatMembers(list), TOPアセンブリ: '', TeamsチームID: teams.team, TeamsチャネルID: teams.channel, 現在のステータス: '準備中', 状態: '進行中', 作成日時: now() }];
+  d['プロジェクト'] = [...sheet(d, 'プロジェクト'), { プロジェクトID: id, ...f, 雛形: f.雛形 ?? '', 管理者: user, メンバー: formatMembers(list), TOPアセンブリ: '', 現在のステータス: '準備中', 状態: '進行中', 作成日時: now() }];
   // スケジュール雛形から日程の行を作る（v1.0）
   if (f.雛形) d['PJ_一覧'] = [...sheet(d, 'PJ_一覧'), ...templateSchedule(d, f.雛形, f.開始, f.プロジェクト名).map((r) => ({ プロジェクトID: id, ...r }))];
   // ドキュメントのひな形フォルダ（v0.9.3）
@@ -514,7 +516,7 @@ export const SAMPLE_PAGES: Record<string, { タイトル: string; サイト: str
 };
 export const SAMPLE_URL = Object.keys(SAMPLE_PAGES)[0];
 
-export type ScrapDraft = { 種類: 'URL' | '本文' | 'Teams'; タイトル: string; URL: string; サイト: string; 要約: string; 出どころ: string };
+export type ScrapDraft = { 種類: 'URL' | '本文'; タイトル: string; URL: string; サイト: string; 要約: string; 出どころ: string };
 /** 貼られた文字から、URLか本文かを見分けてカードの中身を作る */
 export function parsePaste(text: string): ScrapDraft {
   const t = text.trim();
@@ -606,34 +608,6 @@ export function addDocFolder(src: DemoData, pid: string, path: string, user: str
 export const parseGrid = (v: unknown) => String(v ?? '').split('\n').filter(Boolean).map((l) => l.split('\t'));
 
 
-// ---- Teams（v0.9.5）：プロジェクトにTeamsのチャネルを紐づける。デモはTeamsにつながず、見本の投稿を出す ----
-export const teamsTeams = (d: DemoData) => {
-  const seen = new Map<string, string>();
-  for (const r of sheet(d, 'Teams_チャネル')) if (!seen.has(String(r['チームID']))) seen.set(String(r['チームID']), String(r['チーム名']));
-  return [...seen].map(([id, name]) => ({ id, name }));
-};
-export const teamsChannels = (d: DemoData, team: string) => sheet(d, 'Teams_チャネル').filter((r) => r['チームID'] === team);
-export const teamsChannelOf = (d: DemoData, channel: unknown) => sheet(d, 'Teams_チャネル').find((r) => r['チャネルID'] === channel);
-export function setProjectTeams(src: DemoData, pid: string, team: string, channel: string): DemoData {
-  const d = clone(src);
-  const p = projectOf(d, pid);
-  if (p) { p['TeamsチームID'] = team; p['TeamsチャネルID'] = channel; }
-  return d;
-}
-/** チャネルの投稿（または返信）をスクラップにする。プロジェクトに紐づけ、元の投稿へのリンクを残す */
-export function teamsPostToScrap(src: DemoData, postId: string, pid: string, user: string): { data: DemoData; id: string } {
-  const p = sheet(src, 'Teams_投稿').find((r) => r['投稿ID'] === postId);
-  if (!p) return { data: src, id: '' };
-  const ch = teamsChannelOf(src, p['チャネルID']);
-  const body = String(p['本文'] ?? '');
-  const first = body.split(/[。\n]/)[0];
-  const title = first.length > 40 ? `${first.slice(0, 40)}…` : first;
-  const who = sheet(src, 'ユーザ').find((u) => u['ユーザID'] === p['投稿者'])?.['氏名'] ?? p['投稿者'];
-  const r = addScrap(src, { 種類: 'Teams', タイトル: title, URL: String(p['URL'] ?? ''), サイト: `Teams：${ch?.['チーム名'] ?? ''} ＞ ${ch?.['チャネル名'] ?? ''}`, 要約: body, 出どころ: `投稿: ${who}（${p['日時']}）` }, user);
-  const s = sheet(r.data, 'スクラップ').find((x) => x['スクラップID'] === r.id);
-  if (s) { s['プロジェクト'] = pid; s['元投稿ID'] = postId; }
-  return r;
-}
 
 
 // ---- 開発フロー（v1.0 §11.5・F15） ----
@@ -768,6 +742,36 @@ export function reviseDesign(src: DemoData, user: string): DemoData {
 }
 /** ローカルで変わったファイル（登録済みで、PCの方が新しいもの） */
 export const changedLocal = (d: DemoData, top: string) => descendants(d, top).filter((f) => Number(localOf(d, f)?.['編集済'] ?? 0) === 1 && !!cadOf(d, f));
+/** プロジェクトのCADをローカルPCへダウンロード（取出）。アセンブリを選ぶと子ファイルもまとめて。共通部品はいつも参照取出 */
+export type DownloadMode = 'チェックアウト' | '参照取出';
+export function downloadAssembly(src: DemoData, top: string, mode: DownloadMode, overwrite: boolean, user: string): DemoData {
+  const d = clone(src);
+  const t = now();
+  for (const f of descendants(d, top)) {
+    const c = cadOf(d, f);
+    if (!c) continue;
+    const how: DownloadMode = isCommon(c) ? '参照取出' : mode;
+    if (how === 'チェックアウト') { c['状態'] = '編集中'; history(d, f, Number(c['版']), 'チェックアウト', user); }
+    d['取出'] = [{ ファイル名: f, 版: c['版'], 取出方法: how, 取出者: user, 取出日時: t, 同期: '同期済' }, ...sheet(d, '取出').filter((r) => r['ファイル名'] !== f)];
+    const l = localOf(d, f);
+    const row = { ファイル名: f, 品名: c['品名'], CAD: c['CAD'], 区分: c['区分'], 品番: c['品番'], 材質: c['材質'] ?? '', 体積cm3: c['体積cm3'] ?? '', 更新日時: t, サイズKB: c['サイズKB'] ?? '', 存在: 1, 編集済: 0, 所有者: user };
+    // 上書きしない：PCにもうあるファイルはそのまま（取出の記録だけ付ける）
+    if (l && Number(l['存在']) !== 0) { if (overwrite) Object.assign(l, row); }
+    else if (l) Object.assign(l, row);
+    else d['ローカルPC'] = [...sheet(d, 'ローカルPC'), row];
+  }
+  return d;
+}
+/** ダウンロードの前に：何件あって、そのうちPCにもうあるのは何件か */
+export function downloadPlan(d: DemoData, top: string, user: string) {
+  const files = descendants(d, top).filter((f) => !!cadOf(d, f));
+  const common = files.filter((f) => isCommon(cadOf(d, f))).length;
+  const onPc = files.filter((f) => { const l = localOf(d, f); return !!l && Number(l['存在']) !== 0 && (!l['所有者'] || l['所有者'] === user); }).length;
+  return { total: files.length, common, onPc };
+}
+/** そのファイルを自分がチェックアウトしているか */
+export const checkedOutBy = (d: DemoData, file: string, user: string) => { const r = checkoutOf(d, file); return !!r && r['取出方法'] === 'チェックアウト' && r['取出者'] === user; };
+
 /** 再登録：変わったファイルの版を上げ、新しいファイルは登録し、EBOMを作り直して次の版にする */
 export function reuploadToProject(src: DemoData, projectId: string, top: string, user: string): DemoData {
   const changed = changedLocal(src, top);
@@ -781,6 +785,9 @@ export function reuploadToProject(src: DemoData, projectId: string, top: string,
     addVersion(d, f, ver, Number(l['サイズKB'] ?? 0));
   }
   for (const f of descendants(d, top)) { const l = localOf(d, f); if (l) l['編集済'] = 0; }
+  // チェックインしたので、自分のチェックアウトを外す（ファイルは参照としてPCに残る）
+  const files = new Set(descendants(d, top));
+  for (const r of sheet(d, '取出')) if (files.has(String(r['ファイル名'])) && r['取出方法'] === 'チェックアウト' && r['取出者'] === user) { r['取出方法'] = '参照取出'; const c = cadOf(d, String(r['ファイル名'])); if (c && c['状態'] === '編集中') c['状態'] = '登録済'; r['版'] = c?.['版'] ?? r['版']; }
   const ver = Math.max(0, ...ebomVersions(d, top).map((r) => Number(r['版']))) + 1;
   d = buildEbom(d, top, user);
   snapshotEbom(d, top, ver, user, 'CADの再登録（設計変更）');
@@ -794,7 +801,7 @@ export const FLOW_ROUTE = '試作出図';
 export const PURCHASE_STEPS = ['手配待ち', '購買手配中', '発注済', '納品済'];
 export const FLOW_TEST_STEPS = ['試験待ち', '試験中', '試験終了'];
 
-function addDocTo(d: DemoData, pid: string, folder: string, name: string, kind: string, html: string, user: string) {
+export function addDocTo(d: DemoData, pid: string, folder: string, name: string, kind: string, html: string, user: string) {
   addDocFolderTo(d, pid, folder, user);
   const rows = sheet(d, 'PJ_文書');
   const max = Math.max(0, ...rows.map((r) => Number(String(r['文書ID']).replace(/\D/g, '')) || 0));

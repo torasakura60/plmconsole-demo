@@ -122,8 +122,8 @@ export function ProjectTrials(props: PageProps & { pid: string }) {
   const [pdf, setPdf] = useState<{ test: Row; tpl: ReportTemplate } | null>(null);
   const [vendor, setVendor] = useState(VENDORS[0]);
   const role = String(sheet(data, 'ユーザ').find((u) => u['ユーザID'] === me.userId)?.['権限セット'] ?? '');
-  const isBuyer = role === '購買担当者';
-  const isTester = role === '試験担当者';
+  const isBuyer = role === '試作管理係';
+  const isTester = role === '試験部担当';
   const pj = projectOf(data, pid);
   const perm = projectPerm(pj, me.userId);
   const isDesigner = perm === '管理者' || perm === '編集';
@@ -293,7 +293,7 @@ function FinishDialog({ data, setData, hl, toast, test, onClose }: PageProps & {
 }
 
 /** PDFのプレビュー。テンプレートを切り替えられ、ドキュメントに保存できる */
-function PdfPreview({ data, setData, me, hl, toast, test, tpl, setTpl, onClose }: PageProps & { test: Row; tpl: ReportTemplate; setTpl: (t: ReportTemplate) => void; onClose: () => void }) {
+export function PdfPreview({ data, setData, me, hl, toast, test, tpl, setTpl, onClose }: PageProps & { test: Row; tpl: ReportTemplate; setTpl: (t: ReportTemplate) => void; onClose: () => void }) {
   const t = REPORT_TEMPLATES.find((x) => x.id === tpl)!;
   const name = `${t.file}_${String(test['試験ID'])}.pdf`;
   const saved = sheet(data, 'PJ_文書').some((r) => r['プロジェクトID'] === test['プロジェクトID'] && r['名前'] === name);

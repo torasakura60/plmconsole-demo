@@ -1,132 +1,132 @@
-// 手順ガイド：データの状態から、いまどの手順か・次にどこを押すかを決める（設計書 v1.0 §11.5 開発フロー）
-import { DemoData } from './data';
-import { cadOf, FLOW_ROUTE, info, isRevised, scheduleRows, sheet } from './store';
+// 手順ガイド：データの状態から、いまどの手順か・次にどこを押すかを決める（設計書 v1.1 §11.8 カンバン版のデモシナリオ 14手順）
+import { DemoData, Row } from './data';
+import { cardsOf, Lane, LANE_COLUMNS } from './kanban';
+import { checkedOutBy, info, isRevised, sheet } from './store';
 import { PersonaId, ScenarioId } from './scenarios';
 
+type ByData<T> = T | ((d: DemoData) => T);
 export type GuideStep = {
   title: string;
-  /** この手順を操作するユーザー（役割） */
-  who: PersonaId;
+  /** この手順を操作するユーザー（役割）。途中で替わる手順は、データから決める */
+  who: ByData<PersonaId>;
   hint: string;
-  page: string | ((d: DemoData) => string);
-  /** 光らせる場所（data-guide 属性の値） */
+  page: ByData<string>;
+  /** プロジェクトの画面なら、開くタブ */
+  tab?: ByData<string>;
+  /** 光らせる場所（hl に渡す値） */
   target: string | ((d: DemoData, ui: Set<string>) => string);
   /** ui：画面で起きた出来事（開いた・見たなど）。データに残らない操作の判定に使う */
   done: (d: DemoData, ui: Set<string>) => boolean;
-  /** まだ作っていない手順（次のパートで作る） */
-  later?: boolean;
+  /** 最後の「フリー操作」。ここまで来たら完了 */
+  end?: boolean;
 };
+export type ResolvedStep = Omit<GuideStep, 'who' | 'page' | 'tab'> & { who: PersonaId; page: string; tab: string };
 
 /** 見本として最初から入っているプロジェクト。開発フローで作るのはこれ以外 */
 const SAMPLE_PROJECTS = new Set(['P-0001', 'P-0002']);
 /** 開発フローで設計責任者が作ったプロジェクト（いちばん新しいもの） */
-export const flowProject = (d: DemoData) => sheet(d, 'プロジェクト').filter((p) => !SAMPLE_PROJECTS.has(String(p['プロジェクトID'])) && p['管理者'] === 'taro').slice(-1)[0];
+export const flowProject = (d: DemoData) => sheet(d, 'プロジェクト').filter((p) => !SAMPLE_PROJECTS.has(String(p['プロジェクトID'])) && p['管理者'] === 'taro' && p['状態'] !== '完了').slice(-1)[0];
 export const flowProjectId = (d: DemoData) => String(flowProject(d)?.['プロジェクトID'] ?? '');
 const flowTop = (d: DemoData) => String(flowProject(d)?.['TOPアセンブリ'] ?? '');
-const uploaded = (d: DemoData) => { const p = flowProject(d); const top = flowTop(d); return !!p && !!top && cadOf(d, top)?.['プロジェクト'] === p['プロジェクトID']; };
 const ebomVer = (d: DemoData) => Number(info(d, `EBOM版:${flowTop(d)}`) || 0);
-const scheduleLinked = (d: DemoData) => {
-  const ids = new Set(scheduleRows(d, flowProjectId(d)).map((r) => String(r['項目ID'] ?? '')).filter(Boolean));
-  return sheet(d, 'PJ_紐づけ').some((l) => l['種類'] === 'CAD' && ids.has(String(l['項目ID'])));
-};
-const flowNote = (d: DemoData) => sheet(d, 'ノート').some((n) => n['プロジェクト'] === flowProjectId(d) && flowProjectId(d) !== '');
-const noteLinked = (d: DemoData) => sheet(d, 'ノート').some((n) => n['プロジェクト'] === flowProjectId(d) && String(n['紐づけCAD'] ?? '') !== '');
 
-const flowReq = (d: DemoData) => sheet(d, '承認依頼').find((r) => r['ルート'] === FLOW_ROUTE && r['ファイル名'] === flowTop(d) && r['状態'] !== '差戻し' && flowTop(d) !== '');
-const flowReqId = (d: DemoData) => String(flowReq(d)?.['依頼ID'] ?? '');
-const designApproved = (d: DemoData) => sheet(d, '承認記録').some((r) => r['依頼ID'] === flowReqId(d) && Number(r['段']) === 1 && r['結果'] === '承認') && !!flowReq(d)?.['STEP'];
-const flowProto = (d: DemoData) => sheet(d, 'PJ_試作').find((r) => r['依頼ID'] && r['依頼ID'] === flowReqId(d));
-const flowTest = (d: DemoData) => { const p = flowProto(d); return p ? sheet(d, 'PJ_試験').find((t) => t['試作ID'] === p['試作ID']) : undefined; };
+/** 流れのカード：そのレーンで最初に作られたカード */
+const card = (d: DemoData, lane: Lane): Row | undefined => (flowProjectId(d) ? cardsOf(d, flowProjectId(d)).find((c) => c['レーン'] === lane) : undefined);
+const idOf = (c: Row | undefined) => String(c?.['カードID'] ?? '');
+/** カードがその列まで進んだか */
+const reached = (c: Row | undefined, col: string) => !!c && LANE_COLUMNS[c['レーン'] as Lane].indexOf(String(c['列'])) >= LANE_COLUMNS[c['レーン'] as Lane].indexOf(col);
+const design = (d: DemoData) => card(d, '設計');
+const proto = (d: DemoData) => card(d, '試作手配');
+const test = (d: DemoData) => card(d, '試験');
 const pdfSaved = (d: DemoData) => sheet(d, 'PJ_文書').some((r) => r['プロジェクトID'] === flowProjectId(d) && r['種類'] === 'PDF');
-const inboxTarget = (user: string) => (d: DemoData, ui: Set<string>) => (ui.has(`open:${flowReqId(d)}:${user}`) ? 'approve' : 'req-flow');
-
-const later = (who: PersonaId, title: string): GuideStep => ({ title, who, hint: '', page: 'portal', target: '', done: () => false, later: true });
 
 const flowSteps: GuideStep[] = [
   {
-    title: 'プロジェクトを作成（雛形・権限・Teams）', who: 'lead', page: 'projects', target: 'pj-new',
-    hint: '設計責任者として「＋ 新規プロジェクト」を押します。機種 FS-750 の見本が入っています。スケジュール雛形（小型・中型・大型・EU向け・アジア向け）を選ぶと、マイルストーンの日程が自動で入ります。メンバーの権限とTeamsのチャネルも選んで「作成」します。ドキュメントのフォルダ、note・スクラップの置き場もできます。',
+    title: '似たプロジェクトをコピーして作成', who: 'lead', page: 'projects', target: 'pj-new',
+    hint: '設計責任者として「＋ 新規プロジェクト」→「既存プロジェクトから作る」を選びます。向け先やスペック（調整幅まで）で似たプロジェクトを探せます。2〜3件にチェックを入れて比べ、出図版のある「FS-800R」を「コピー元にする」。コピーするnoteを選んで「次へ」、機種 FS-750 の見本を確かめて「コピーして作成」します。CADは新しい品番（FS750-…）でコピーされます。',
     done: (d) => !!flowProject(d),
   },
   {
-    title: 'TOPアセンブリをアップロード', who: 'designer', page: 'projects', target: 'pj-upload',
-    hint: '設計担当者に切り替えて、作ったプロジェクトを開き「ローカルPCからアップロード」を押します。TOPの印が付いた FS750_FRONT_SUSPENSION.CATProduct を選んで「アップロード」。子ファイルも一緒にアップロードされます。',
-    done: (d, ui) => ui.has('pj-uploaded') || uploaded(d),
+    title: '設計カードを作って「設計中」へ', who: 'designer', page: 'projects', tab: 'kanban',
+    target: (d) => (design(d) ? `card:${idOf(design(d))}` : 'kb-add'),
+    hint: '設計担当者に切り替えて、プロジェクトの「カンバン」タブで「＋ 設計カード」を押します。紐づけるCADに TOPアセンブリ（FS750_FRONT_SUSPENSION）を選んで作ります。できたカードを「設計中」の列へドラッグするか、カードを開いて「「設計中」へ進める」を押します。プロジェクトのステータスは自動で「DR1前」になります。',
+    done: (d) => reached(design(d), '設計中'),
   },
   {
-    title: '対象を確認してOK（EBOM 版1）', who: 'designer', page: 'projects', target: 'pj-ok',
-    hint: '新しく登録するファイルと、登録し直さず参照する共通部品（ボルトなど）を確認して「OK」を押します。CADデータがプロジェクトに登録され、EBOMの版1が作られます。プロジェクトのステータスは「DR1前」になります。',
-    done: (d) => uploaded(d),
-  },
-  {
-    title: '設計を変えて再登録（EBOM 版2）', who: 'designer', page: 'projects', target: (d) => (isRevised(d) ? 'pj-upload' : 'pj-revise'),
-    hint: 'もう一度「ローカルPCからアップロード」を開き、「CADで設計変更（デモ）」を押します（フェンダまわりの部品を足す・消す・員数と材質を変える、という変更をしたことにします）。変更ありになったTOPアセンブリを選んでアップロードし、OKで再登録するとEBOMが版2になります。',
-    done: (d) => ebomVer(d) >= 2,
-  },
-  {
-    title: '変化点Viewで版1と版2を比べる', who: 'designer', page: 'projects', target: 'pj-diff',
-    hint: 'EBOMタブの「変化点View」を押します。追加は緑、削除は赤、変更は黄色で表示されます。「変化点だけ」にすると、変わった行だけに絞れます。',
+    title: 'CADを取り出して直し、再登録して変化点Viewで比べる', who: 'designer', page: 'projects', tab: (d) => (ebomVer(d) >= 2 ? 'ebom' : 'cad'),
+    target: (d) => (ebomVer(d) >= 2 ? 'pj-diff' : isRevised(d) ? 'pj-upload' : checkedOutBy(d, flowTop(d), 'saburo') ? 'pj-revise' : 'pj-download'),
+    hint: '「CADデータ」タブで「CADデータをダウンロード」を押し、TOPアセンブリを「チェックアウト（編集する）」でローカルPCへ取り出します（子ファイルも一緒。PCに同じファイルがあるときは、上書きする・しないを選べます）。次に「ローカルPCからアップロード」を開き、「CADで設計変更（デモ）」を押します（フェンダまわりの部品を足す・消す、員数と材質を変える、という変更をしたことにします）。「変更あり」になったTOPアセンブリを選んでアップロードし、OKで再登録するとEBOMが版2になります。最後に「EBOM」タブの「変化点View」で、追加（緑）・削除（赤）・変更（黄）を見ます。',
     done: (d, ui) => ebomVer(d) >= 2 && ui.has('pj-diff'),
   },
   {
-    title: 'スケジュールのバーにCADを紐づけ', who: 'designer', page: 'project', target: 'link-cad',
-    hint: 'スケジュールでは雛形から作った日程が見られます。「試作出図」のバーをクリックし、右の紐づけで「＋ CADデータを紐づける」から FS750_FRONT_SUSPENSION.CATProduct を選びます。noteも同じ場所で紐づけられます。',
-    done: (d) => scheduleLinked(d),
+    title: '試作依頼書を書いて依頼書WFを申請', who: 'designer', page: 'projects', tab: 'kanban',
+    target: (d) => (proto(d) ? `card:${idOf(proto(d))}` : `proto:${idOf(design(d))}`),
+    hint: '「カンバン」タブで設計カードを開き、「＋ 試作依頼書を書く」を押します。試作手配のレーンにカードができ、試作依頼書（品目・数量・希望納期・依頼先候補・材質・対象CAD）が開きます。中身を確かめて「依頼書WFを申請」を押すと、設計責任者の承認待ちになります。',
+    done: (d) => reached(proto(d), '設計責任者承認'),
   },
   {
-    title: 'noteを作ってCADを紐づけ', who: 'designer', page: (d) => (flowNote(d) ? 'note' : 'projects'), target: (d) => (flowNote(d) ? 'note-cad' : 'pj-note'),
-    hint: 'プロジェクトの「note」タブで「このプロジェクトのnoteを作る」を押すと、プロジェクトに紐づいたnoteができます。タイトル（例：試作出図までの課題）を入れ、上の「紐づけたCADデータ」の「＋ 紐づける」から部品を選びます。「プロジェクトに戻る」で元の画面に戻れます。',
-    done: (d) => noteLinked(d),
+    title: '依頼書を承認（STEPに変換）', who: 'lead', page: 'inbox', target: (d) => `card:${idOf(proto(d))}`,
+    hint: '設計責任者に切り替えて、左のメニューの「承認」を開きます。「カンバンの承認」に届いた試作依頼を開き「承認する」を押すと、対象CADがSTEPに変換されて（見本）、カードは「見積」へ進みます。プロジェクトのステータスは自動で「試作出図済」になります。',
+    done: (d) => reached(proto(d), '見積'),
   },
   {
-    title: '承認申請（試作出図）', who: 'designer', page: 'projects', target: 'pj-request',
-    hint: 'プロジェクトの上にある「承認申請（試作出図）」を押します。ルートは「試作出図」で、第1段が設計承認（設計 太郎）、第2段が購買承認（購買 六子）です。コメントを確認して「申請する」を押します。',
-    done: (d) => !!flowReq(d),
+    title: '見積の結果を入れて試作発注WFを申請', who: 'buyer', page: 'portal', target: (d) => `card:${idOf(proto(d))}`,
+    hint: '試作管理係に切り替えます。メニューは担当分（ポータル・プロジェクト・試作手配の一覧・購入品View）だけです。ポータルの「自分の仕事」にある試作のカードを開き、「見積の結果を入れて発注WFを申請」を押します。見積のやり取りはメールなど外で行い、決まった発注先・金額・納期だけを入れます。',
+    done: (d) => reached(proto(d), '発注承認'),
   },
   {
-    title: '設計承認（STEPに変換）', who: 'lead', page: 'inbox', target: inboxTarget('taro'),
-    hint: '設計責任者に切り替えて、承認待ちから試作出図の依頼を開きます。3Dで形状を確かめて「承認して第2段へ回付」を押すと、STEPへの変換が始まります（見本）。STEPはドキュメントの「試作・試験」に入り、プロジェクトのステータスは「試作出図済」になります。',
-    done: (d) => designApproved(d),
+    title: '発注を承認（発注済・納品日が決まる）', who: 'chief', page: 'inbox', target: (d) => `card:${idOf(proto(d))}`,
+    hint: '試作管理 上長に切り替えて、「承認」の「カンバンの承認」から発注の依頼を開き「承認する」を押します。カードは「発注済」になり、納品日が決まります。',
+    done: (d) => reached(proto(d), '発注済'),
   },
   {
-    title: '購買承認', who: 'buyer', page: 'inbox', target: inboxTarget('rokuko'),
-    hint: '購買担当に切り替えて、承認待ちから同じ依頼を開き「承認（最終）」を押します。プロジェクトの購買手配欄に「手配待ち」の行ができます。',
-    done: (d) => flowReq(d)?.['状態'] === '承認済',
+    title: '「納品済」へ進める', who: 'buyer', page: 'portal', target: (d) => `card:${idOf(proto(d))}`,
+    hint: '試作管理係に戻り、試作品が届いたことにして、カードを「納品済」へドラッグするか、開いて「「納品済」へ進める」を押します。',
+    done: (d) => reached(proto(d), '納品済'),
   },
   {
-    title: '購買手配（手配待ち→購買手配中→発注済→納品済）', who: 'buyer', page: 'projects',
-    target: (d) => ({ 手配待ち: 'buy-send', 購買手配中: 'buy-order', 発注済: 'buy-deliver' } as Record<string, string>)[String(flowProto(d)?.['状況'] ?? '')] ?? 'buy-send',
-    hint: 'プロジェクトを開き「試作・試験情報」タブの購買手配欄で進めます。発注先を選んで「メーカーへ送付（FTP）」（デモでは送りません）→「見積を受けて発注」→「納品を受けた」の順です。',
-    done: (d) => flowProto(d)?.['状況'] === '納品済',
+    title: '納品を確認して試験依頼書を書く', who: 'designer', page: 'projects', tab: 'kanban', target: (d) => `card:${idOf(proto(d))}`,
+    hint: '設計担当者に戻り、試作のカードを「納品確認済」へ進めます。続けて試験依頼書が開くので、試験名・種類・条件・判定基準・希望時期を確かめて「試験依頼書を出す」を押します。試験のレーンにカードができ、設計責任者の承認待ちになります。',
+    done: (d) => !!test(d),
   },
   {
-    title: '納品を確認して試験申請', who: 'designer', page: 'projects', target: 'test-request',
-    hint: '設計担当者に戻ります。「試作・試験情報」タブで「納品を確認して試験申請」を押し、試験名と希望日を確かめて「試験を申請」します。プロジェクトのステータスは「試験」になります。',
-    done: (d) => !!flowTest(d),
+    title: '試験依頼書を承認', who: 'lead', page: 'inbox', target: (d) => `card:${idOf(test(d))}`,
+    hint: '設計責任者に切り替えて、「承認」の「カンバンの承認」から試験依頼書を開き「承認する」を押します。カードは試験部の「試験部確認」に届きます。',
+    done: (d) => reached(test(d), '試験部確認'),
   },
   {
-    title: '試験（試験待ち→試験中→試験終了）', who: 'tester', page: 'projects', target: (d) => (flowTest(d)?.['状況'] === '試験中' ? 'test-finish' : 'test-start'),
-    hint: '試験担当に切り替えて、プロジェクトの「試作・試験情報」タブを開きます。「試験を始める」で試験中に、「試験を終える」で見本の測定値と判定を確かめて登録すると試験終了です。',
-    done: (d) => flowTest(d)?.['状況'] === '試験終了',
+    title: '試験機を予約して試験し、結果を入れる', who: 'tester', page: 'testList', target: (d) => `card:${idOf(test(d))}`,
+    hint: '試験部に切り替えます。「試験の一覧」で試験を開き「試験機を予約する」を押すと、号機×日付のカレンダーとスペックが出ます。空いているマスをクリックして期間を選び、予約すると「試験予定」になります（ステータスは自動で「試験」）。続けて「「試験中」へ進める」、「結果を入れて「試験終了」にする」で、見本の測定データと画像を試験タブに入れます。',
+    done: (d) => reached(test(d), '試験終了'),
   },
   {
-    title: '試験結果を確認してPDF出力', who: 'designer', page: 'projects', target: (_d, ui) => (ui.has('pdf-open') ? 'pdf-save' : ui.has('res-open') ? 'pdf-out' : 'test-result'),
-    hint: '設計担当者に戻り、試験の「結果を見る」を押します。PDFのテンプレート（社内レビュー用・メーカー提出用・国土交通省提出用）を選ぶとA4のプレビューが出ます。上で切り替えて見比べ、「ドキュメントに保存」を押します。',
-    done: (d) => pdfSaved(d),
+    title: '結果を確認してPDFを出力', who: 'designer', page: 'projects', tab: 'kanban',
+    target: (d, ui) => (!reached(test(d), '結果確認済') ? `card:${idOf(test(d))}` : ui.has('pdf-open') ? 'pdf-save' : `pdf:${idOf(test(d))}`),
+    hint: '設計担当者に戻り、試験のカードを開いて「「結果確認済」へ進める」を押します（ステータスは自動で「最終レビュー」）。「試験」タブでデータと画像を見て、テンプレート（社内レビュー用・メーカー提出用・国土交通省提出用・品質保証部向け）を選ぶとA4のプレビューが出ます。上で切り替えて見比べ、「ドキュメントに保存」を押します。',
+    done: (d) => reached(test(d), '結果確認済') && pdfSaved(d),
   },
-  later('lead', '社内最終レビュー'),
-  later('lead', '出図（版のステータスが「出図」に）'),
+  {
+    title: '出図申請して承認（出図済）',
+    who: (d) => (reached(design(d), '出図申請中') ? 'lead' : 'designer'),
+    page: (d) => (reached(design(d), '出図申請中') ? 'inbox' : 'projects'), tab: 'kanban',
+    target: (d) => `card:${idOf(design(d))}`,
+    hint: '設計担当者が設計カードを開き、「DR待ち」「指摘対応」（デモでは中身なし）を進めて「出図申請」を出します。次に設計責任者が「承認」の「カンバンの承認」から出図申請を開いて「承認する」と「出図済」になり、プロジェクトのステータスは自動で「出図」になります。',
+    done: (d) => reached(design(d), '出図済'),
+  },
+  { title: 'あとはフリー操作', who: 'designer', page: 'portal', target: '', hint: '', done: () => false, end: true },
 ];
 
 export const GUIDES: Record<ScenarioId, GuideStep[]> = { flow: flowSteps, free: [] };
 
+const resolve = <T,>(v: ByData<T>, d: DemoData): T => (typeof v === 'function' ? (v as (d: DemoData) => T)(d) : v);
+
 export function currentStep(scenario: ScenarioId, d: DemoData, ui: Set<string> = new Set()) {
-  const steps = GUIDES[scenario];
+  const steps: ResolvedStep[] = GUIDES[scenario].map((s) => ({ ...s, who: resolve(s.who, d), page: resolve(s.page, d), tab: resolve(s.tab ?? '', d) }));
   const i = steps.findIndex((s) => !s.done(d, ui));
-  const step = i === -1 || steps[i].later ? null : steps[i];
+  const step = i === -1 || steps[i].end ? null : steps[i];
   const target = step ? (typeof step.target === 'function' ? step.target(d, ui) : step.target) : '';
-  const page = step ? (typeof step.page === 'function' ? step.page(d) : step.page) : '';
-  return { steps, index: i === -1 ? steps.length : i, step, target, page, built: steps.filter((s) => !s.later).length };
+  const built = steps.filter((s) => !s.end).length;
+  return { steps, index: i === -1 ? steps.length : i, step, target, page: step?.page ?? '', tab: step?.tab ?? '', built };
 }
 
 /** 以前のシナリオで使っていた見本（フリー操作の画面が既定で選ぶもの） */

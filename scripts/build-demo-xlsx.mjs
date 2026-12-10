@@ -2,6 +2,7 @@
 // 入力: data/fs_front_suspension_bom.csv（フロントサスペンション 198ファイル）
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import * as XLSX from 'xlsx';
+import * as K from './kanban-data.mjs';
 
 const csv = readFileSync(new URL('../data/fs_front_suspension_bom.csv', import.meta.url), 'utf8').replace(/^﻿/, '');
 const rows = csv.trim().split(/\r?\n/).slice(1).map((l) => l.split(','));
@@ -112,6 +113,51 @@ const fender750 = local750.find((r) => r.ファイル名 === 'FS750_FRONT_FENDER
 if (fender750) { fender750.材質 = 'ABS'; fender750.体積cm3 = 820; }
 const structure750 = structure.map((r) => ({ ...r, 親ファイル: to750(r.親ファイル), 子ファイル: to750(r.子ファイル) }));
 
+// 出図済みの過去プロジェクト（v1.1 §11.7）：出図版のCADデータ・構成・EBOM・noteを持ち、コピーの元になる。
+// FS-500（P-0003）と FS-150S（P-0005）は旧システムで管理していたため、PLMに出図版がない（コピー元にできない）
+const pastCad = [];
+const pastStructure = [];
+const pastEbom = [];
+const pastNotes = [];
+const pastEbomVer = [];
+for (const [pid, code, 出図日] of [['P-0004', 'FS600E', '2025-02-20'], ['P-0006', 'FS800R', '2025-11-20'], ['P-0007', 'FS450X', '2025-12-10']]) {
+  const pj = K.pastProjects.find((x) => x.プロジェクトID === pid);
+  const toP = (f) => (f && f.startsWith('FS_') ? f.replace(/^FS_/, `${code}_`) : f);
+  const top = toP('FS_FRONT_SUSPENSION.CATProduct');
+  pj.TOPアセンブリ = top;
+  pj.出図版 = 3;
+  for (const r of seen.values()) {
+    if (r.区分 === 'STD') continue;
+    pastCad.push({ ファイル名: toP(r.ファイル名), 品名: r.ファイル名 === 'FS_FRONT_SUSPENSION.CATProduct' ? `フロントサスペンション ${pj.機種} 総組` : r.品名, CAD: r.CAD, 区分: r.区分, 品番: String(r.品番).replace(/^FS-/, `${code}-`), 版: 3, 状態: '出図', フォルダ: pj.プロジェクト名, プロジェクト: pid, 共通部品: 0, 登録者: 'saburo', 登録日: 出図日 });
+  }
+  pastStructure.push(...structure.map((r) => ({ ...r, 親ファイル: toP(r.親ファイル), 子ファイル: toP(r.子ファイル) })));
+  // EBOM（出図版＝版3）。CADの構成から作り、手で足した品目も持つ
+  let n = 0;
+  const item = (f) => pastCad.find((x) => x.ファイル名 === f) ?? commonCad.find((x) => x.ファイル名 === f);
+  const walk = (file, parent, qty, path) => {
+    const it = item(file);
+    const id = `E${String(++n).padStart(4, '0')}`;
+    pastEbom.push({ 製品: top, 行ID: id, 親行ID: parent, 品番: it?.品番 ?? '', 品名: it?.品名 ?? file, 員数: qty, 手配区分: it?.区分 === 'STD' ? '購入' : '内製', 材質: it?.区分 === 'STD' ? (/ボルト|ナット|ピン/.test(it.品名) ? 'SCM435' : /Oリング|シール/.test(it.品名) ? 'NBR' : '') : '', 出所: 'CAD', CADファイル: file, 構成パス: `${path}/${file}`, 並び: n });
+    for (const c of pastStructure.filter((r) => r.親ファイル === file)) walk(c.子ファイル, id, c.員数, `${path}/${file}`);
+  };
+  walk(top, '', 1, '');
+  for (const [no, name, kind, mat] of [['9001', 'フォークオイル（G10）', '購入', ''], ['9002', '銘板ラベル', '購入', 'PET'], ['9003', '取扱説明書', '内製', '']]) {
+    n++; pastEbom.push({ 製品: top, 行ID: `E${String(n).padStart(4, '0')}`, 親行ID: 'E0001', 品番: `${code}-${no}`, 品名: name, 員数: 1, 手配区分: kind, 材質: mat, 出所: '手動', CADファイル: '', 構成パス: '', 並び: n });
+  }
+  pastEbomVer.push({ 製品: top, 版: 3, 作成者: 'taro', 作成日時: `${出図日} 17:00`, メモ: '出図版' });
+  // note（コピーするかどうかを選べる）
+  const nid = () => '';
+  const before = pastNotes.length;
+  pastNotes.push(
+    { ページID: nid(), プロジェクト: pid, 親ID: '', タイトル: `${pj.機種} 設計の要点`, 作成者: 'taro', 作成日時: `${pj.開始} 10:00`, 更新日時: `${出図日} 16:00`, ピン: 1, 色: 'yellow', アーカイブ: 0, 紐づけCAD: top, 共有: 'saburo:編集', 本文: `<h2>狙い</h2><p>${pj.プロジェクト名}の設計で決めたことのまとめ。</p><h2>要点</h2><ul><li>減衰の調整範囲は試験で決めた値を採用</li><li>アウターチューブの肉厚は強度試験の結果から決定</li></ul>` },
+    { ページID: nid(), プロジェクト: pid, 親ID: '', タイトル: 'DR指摘と対応のまとめ', 作成者: 'saburo', 作成日時: `${pj.開始} 11:00`, 更新日時: `${出図日} 15:00`, ピン: 0, 色: 'blue', アーカイブ: 0, 紐づけCAD: '', 共有: 'taro:編集', 本文: '<h2>DR1</h2><ul><li>ブラケットの締結ボルトを M8 から M10 へ（対応済み）</li></ul><h2>DR2</h2><ul><li>ダストシールの材質を見直し（対応済み）</li></ul>' },
+    { ページID: nid(), プロジェクト: pid, 親ID: '', タイトル: '試験で分かったこと', 作成者: 'saburo', 作成日時: `${出図日} 09:00`, 更新日時: `${出図日} 09:30`, ピン: 0, 色: 'green', アーカイブ: 0, 紐づけCAD: '', 共有: 'taro:参照', 本文: '<ul><li>15万回を超えるとダストシールのリップが摩耗する。シール材の選定に注意</li><li>低温（−20℃）で減衰力が約1割上がる</li></ul>' },
+    { ページID: nid(), プロジェクト: pid, 親ID: '', タイトル: '打合せメモ（メーカー）', 作成者: 'taro', 作成日時: `${pj.開始} 15:00`, 更新日時: `${pj.開始} 15:30`, ピン: 0, 色: '', アーカイブ: 0, 紐づけCAD: '', 共有: '', 本文: `<p>${pj.メーカー}との打合せ。この機種だけの取り決めが多いので、コピーするときは要確認。</p>` },
+  );
+  pastNotes.slice(before).forEach((x, i) => { x.ページID = `N-${String(101 + before + i).padStart(4, '0')}`; });
+}
+for (const pj of K.pastProjects) if (!pj.TOPアセンブリ) { pj.出図版 = ''; pj.備考 = '旧システムで管理していたため、PLMに出図版がありません'; }
+
 const users = [
   { ユーザID: 'saburo', 氏名: '設計 三郎', 部門: '設計一部', 権限セット: '一般設計者', 承認者フラグ: 0, 有効: 1 },
   { ユーザID: 'taro', 氏名: '設計 太郎', 部門: '設計一部', 権限セット: '設計責任者', 承認者フラグ: 1, 有効: 1 },
@@ -120,9 +166,10 @@ const users = [
   { ユーザID: 'goro', 氏名: '検図 五郎', 部門: '設計二部', 権限セット: '設計検図者', 承認者フラグ: 0, 有効: 1 },
   { ユーザID: 'shiro', 氏名: '製造 四郎', 部門: '製造部', 権限セット: '製造担当者', 承認者フラグ: 0, 有効: 1 },
   { ユーザID: 'ichiro', 氏名: '管理 一郎', 部門: '情報システム部', 権限セット: 'システム管理者', 承認者フラグ: 0, 有効: 1 },
-  // 開発フロー（v1.0）で増えた役割：購買担当と試験担当
-  { ユーザID: 'rokuko', 氏名: '購買 六子', 部門: '購買部', 権限セット: '購買担当者', 承認者フラグ: 1, 有効: 1 },
-  { ユーザID: 'shichiro', 氏名: '試験 七郎', 部門: '試験部', 権限セット: '試験担当者', 承認者フラグ: 0, 有効: 1 },
+  // 開発フロー（v1.0）で増えた役割。v1.1 で「購買」を「試作管理係」に改め、試作管理 上長（八郎）を足した
+  { ユーザID: 'rokuko', 氏名: '試作 六子', 部門: '試作管理課', 権限セット: '試作管理係', 承認者フラグ: 1, 有効: 1 },
+  { ユーザID: 'hachiro', 氏名: '試作 八郎', 部門: '試作管理課 課長', 権限セット: '試作管理上長', 承認者フラグ: 1, 有効: 1 },
+  { ユーザID: 'shichiro', 氏名: '試験 七郎', 部門: '試験部', 権限セット: '試験部担当', 承認者フラグ: 0, 有効: 1 },
 ];
 const routes = [
   { ルート: '標準承認', 段: 1, 承認者: 'hanako', 有効: 1 },
@@ -262,7 +309,15 @@ const comments = [
 // プロジェクト管理：スケジュールボードの一覧表形式（シート名は PJ_ ＋ ボードのシート名）
 const pjRows = [];
 const pjRow = (id, parent, kind, vendor, name, st, bid = '', cat = '', label = '', s = '', e = '', pred = '', note = '') =>
-  pjRows.push({ プロジェクトID: id === 'R6' || id === 'R7' ? 'P-0001' : 'P-0002', スケジュールID: id, 親スケジュールID: parent, 種別: kind, 担当: vendor, 対象名: name, Status: st, 項目ID: bid, 項目: cat, ラベル: label, 開始日: s, 終了日: e, 先行項目ID: pred, ずらし日数: pred ? 1 : '', 備考: note });
+  pjRows.push({ プロジェクトID: id.startsWith('C8') ? 'P-0008' : id === 'R6' || id === 'R7' ? 'P-0001' : 'P-0002', スケジュールID: id, 親スケジュールID: parent, 種別: kind, 担当: vendor, 対象名: name, Status: st, 項目ID: bid, 項目: cat, ラベル: label, 開始日: s, 終了日: e, 先行項目ID: pred, ずらし日数: pred ? 1 : '', 備考: note });
+// CV-800（P-0008）：五郎のプロジェクト（雛形 中型から）
+pjRow('C8H', '', '見出し', '', '搬送ユニット CV-800 開発', '');
+pjRow('C8A', 'C8H', '通常', '設計二部', '設計', '進行中', 'CV8-01', '設計', '構想・基本設計', '2026-11-16', '2026-12-11');
+pjRow('C8A', 'C8H', '通常', '設計二部', '設計', '進行中', 'CV8-02', 'DR', 'DR1', '2026-12-14', '2026-12-14', 'CV8-01');
+pjRow('C8A', 'C8H', '通常', '設計二部', '設計', '未着手', 'CV8-03', '設計', '詳細設計', '2026-12-15', '2027-01-29', 'CV8-02');
+pjRow('C8B', 'C8H', '通常', '試作管理課', '試作・評価', '未着手', 'CV8-04', '試作', '試作出図・手配', '2027-02-01', '2027-03-05', 'CV8-03');
+pjRow('C8B', 'C8H', '通常', '試験部', '試作・評価', '未着手', 'CV8-05', '評価', '連続運転・騒音評価', '2027-03-08', '2027-04-16', 'CV8-04');
+pjRow('C8C', 'C8H', '通常', '設計二部', '出図', '未着手', 'CV8-06', '承認', '最終レビュー・出図', '2027-05-10', '2027-05-28', 'CV8-05');
 pjRow('R1', '', '見出し', '', 'フロントサスペンション 開発', '');
 pjRow('R2', 'R1', '通常', '設計一部', 'フロントフォーク', '進行中', 'FSP-01', '設計', '構想・基本設計', '2026-11-02', '2026-11-20');
 pjRow('R2', 'R1', '通常', '設計一部', 'フロントフォーク', '進行中', 'FSP-02', '設計', '詳細設計（肉抜き）', '2026-11-24', '2026-12-18', 'FSP-01');
@@ -336,44 +391,6 @@ const cvScraps = cvScrapSrc.map(([kind, title, url, site, sum, from, memo, tags,
   プロジェクト: 'P-0001', 変換note: '', 作成者: by, 共有: cvMembers.filter((u) => u !== by).map((u) => `${u}:参照`).join(','), 作成日時: at, 更新日時: at,
 }));
 
-// Teams（v0.9.5）：プロジェクトに紐づけるチームとチャネル、チャネルの投稿。デモはTeamsにつながず、この見本を出す（名前・URLは架空）
-const teamsChannels = [
-  ['TM01', '搬送機器 開発チーム', 'CH11', '一般', 'チーム全体の連絡'],
-  ['TM01', '搬送機器 開発チーム', 'CH12', 'CV-600 開発', '搬送ユニット CV-600 の設計・試作・試験'],
-  ['TM01', '搬送機器 開発チーム', 'CH13', 'CV-500 保守', '現行機の不具合・問い合わせ'],
-  ['TM02', '二輪サスペンション設計', 'CH21', '一般', 'チーム全体の連絡'],
-  ['TM02', '二輪サスペンション設計', 'CH22', 'FS-700 開発', 'フロントサスペンション FS-700 の開発'],
-  ['TM02', '二輪サスペンション設計', 'CH23', 'FS-750 派生', 'FS-750 の検討'],
-  ['TM03', '設計部 全体', 'CH31', '一般', '設計部のお知らせ'],
-  ['TM03', '設計部 全体', 'CH32', 'CAD・PLM 相談', 'CADやPLMconsoleの使い方の相談'],
-].map(([tid, tname, cid, cname, desc]) => ({ チームID: tid, チーム名: tname, チャネルID: cid, チャネル名: cname, 説明: desc, URL: `https://teams.example/l/channel/${cid}` }));
-const teamsPosts = [];
-const post = (ch, id, parent, by, at, body, kind = '通常') => teamsPosts.push({ 投稿ID: id, チャネルID: ch, 親投稿ID: parent, 投稿者: by, 日時: at, 本文: body, 種類: kind, URL: `https://teams.example/l/message/${ch}/${id}` });
-post('CH12', 'M1201', '', 'taro', '2026-12-07 09:12', 'DR3（量産移行DR）は 12/9 14:00〜 第3会議室で確定です。資料は SharePoint の DR/DR3 量産移行 に置いてあります。各自、残課題の欄を埋めておいてください。');
-post('CH12', 'M1202', 'M1201', 'hanako', '2026-12-07 09:40', '了解です。モータの温度上昇の件は、周囲35℃のときの見込みも資料に入れてください。');
-post('CH12', 'M1203', 'M1201', 'taro', '2026-12-07 10:05', '承知しました。T-0008 の結果から外挿した値を入れます。');
-post('CH12', 'M1204', '', 'saburo', '2026-12-06 16:30', 'ベルト蛇行の対策、ガイド（POM）を両側に付けた案で 12/10 の試験に臨みます。偏荷重 20kg×2 で蛇行量 5mm 以下が目標です。クラウンローラ案は保留のままにします。');
-post('CH12', 'M1205', 'M1204', 'jiro', '2026-12-06 17:02', 'ガイドの摩耗も見ておきたいので、試験の前後でガイドの厚みを測ってください。');
-post('CH12', 'M1206', '', 'shiro', '2026-12-05 15:20', '製造からです。試作2号機でベルト交換をやってみたところ、2人で40分かかりました。駆動カバーを外さないとベルトが抜けません。カバーを2分割にできないでしょうか。');
-post('CH12', 'M1207', 'M1206', 'saburo', '2026-12-05 15:48', 'ありがとうございます。分割案を検討して DR3 の残課題に入れます。');
-post('CH12', 'M1208', '', 'PLMconsole', '2026-12-04 08:00', '【PLMconsole】期限の前日：「設計審査」（FSP-09・搬送ユニット 改良）が 12/9 に期限を迎えます。', '自動通知');
-post('CH12', 'M1209', '', 'taro', '2026-12-03 18:10', '連続運転 500時間、異常なしで完了しました！ベルト伸び 0.3%、軸受温度 40℃ で安定。結果は試作・試験情報に入っています。');
-post('CH12', 'M1210', 'M1209', 'hanako', '2026-12-03 18:25', 'お疲れさまでした。DR3 の報告に使いましょう。');
-post('CH12', 'M1211', '', 'PLMconsole', '2026-12-02 09:00', '【PLMconsole】承認されました：CV_FRAME_SIDE_L.SLDPRT（サイドフレーム（左））版1', '自動通知');
-post('CH12', 'M1212', '', 'taro', '2026-11-29 11:20', '購買より：ギヤードモータ 0.4kW の量産見積が来ました。100台/年で単価 38,500円。試作時より 10% ほど下がっています。');
-post('CH12', 'M1213', '', 'jiro', '2026-11-28 14:00', '初品検査の進め方を共有します。量産初品は全寸法測定、検査成績書を添付。DR3 までに検査計画の提出をお願いします。');
-post('CH12', 'M1214', 'M1213', 'taro', '2026-11-28 14:30', '了解です。検査計画は 12/9 までに出します。');
-post('CH12', 'M1215', '', 'saburo', '2026-11-26 10:15', '試験台の予約が取れました。12/10（木）9:00〜12/11（金）17:00、搬送試験台です。おもりは試験部で用意してもらえます。');
-post('CH11', 'M1101', '', 'hanako', '2026-12-01 09:00', '12月の開発会議は 12/16（水）です。各機種の進み具合を5分で報告してください。');
-post('CH13', 'M1301', '', 'shiro', '2026-11-30 13:40', 'CV-500 で、ベルトの片寄りの問い合わせが2件ありました。CV-600 の対策は CV-500 にも使えますか？');
-post('CH22', 'M2201', '', 'taro', '2026-12-07 17:30', 'アウターチューブの静的強度、3本とも合格でした（安全率 1.8）。ストローク耐久は 20万回完了、ダストシールのリップ摩耗が少しあります。');
-post('CH22', 'M2202', 'M2201', 'jiro', '2026-12-07 17:55', 'シールの摩耗は許容内ですが、低温試験（T-0004）の結果と合わせて判断しましょう。');
-post('CH22', 'M2203', '', 'goro', '2026-12-06 10:20', '検図で気づいた点：ブラケットの締結ボルト M8→M10 の要否、詳細DRまでに結論をください。');
-post('CH22', 'M2204', '', 'PLMconsole', '2026-12-05 08:00', '【PLMconsole】遅れそうな項目：「詳細設計（肉抜き）」（FSP-02）の進み具合が予定より遅れています。', '自動通知');
-post('CH22', 'M2205', '', 'taro', '2026-12-04 12:10', '試作見積：アウターチューブは回答済、ブラケット（架空鍛造）は回答待ちです。');
-post('CH22', 'M2206', '', 'hanako', '2026-12-02 09:30', '耐久試験の条件表を SharePoint に上げました。試験部との打合せは 12/2 15:00 です。');
-post('CH32', 'M3201', '', 'ichiro', '2026-12-01 10:00', 'PLMconsole でプロジェクトを作るときに、Teams のチャネルを選べるようになりました。プロジェクトの画面からチャネルの投稿が見られます。');
-
 // スケジュール雛形（v1.0 F15）：マイルストーンは5つの雛形で共通。規模で日数が変わり、EU向け・アジア向けは認証と現地評価が増える
 // 列：雛形, 並び, 行（ボードの行）, 担当, 項目（項目マスタ）, ラベル, 日数（暦日）, 先行（並び）, 区分
 const tplRows = [];
@@ -420,12 +437,61 @@ const ebomVersions = [
   { 製品: 'CV_CONVEYOR_UNIT.SLDASM', 版: 2, 作成者: 'taro', 作成日時: '2026-11-20 10:00', メモ: 'ベルト 600幅化・蛇行対策' },
 ];
 
+// 準備中より先に進んでいるプロジェクトには、CADデータ（と構成・EBOMの版1）を入れておく
+const moreCad = [];
+const moreStructure = [];
+const moreEbom = [];
+const moreEbomVer = [];
+const buildEbom = (top, items, struct, ver, who, at, memo) => {
+  let n = 0;
+  const item = (f) => items.find((x) => x.ファイル名 === f) ?? commonCad.find((x) => x.ファイル名 === f);
+  const walk = (file, parent, qty, path) => {
+    const it = item(file);
+    const id = `E${String(++n).padStart(4, '0')}`;
+    moreEbom.push({ 製品: top, 行ID: id, 親行ID: parent, 品番: it?.品番 ?? '', 品名: it?.品名 ?? file, 員数: qty, 手配区分: it?.区分 === 'STD' ? '購入' : '内製', 材質: it?.区分 === 'STD' ? (/ボルト|ナット|ピン/.test(it.品名) ? 'SCM435' : /Oリング|シール/.test(it.品名) ? 'NBR' : '') : (it?.材質 ?? ''), 出所: 'CAD', CADファイル: file, 構成パス: `${path}/${file}`, 並び: n });
+    for (const c of struct.filter((r) => r.親ファイル === file)) walk(c.子ファイル, id, c.員数, `${path}/${file}`);
+  };
+  walk(top, '', 1, '');
+  moreEbomVer.push({ 製品: top, 版: ver, 作成者: who, 作成日時: at, メモ: memo });
+  info.push({ 項目: `EBOM版:${top}`, 値: String(ver) }, { 項目: `EBOM作成:${top}`, 値: `${at} ${who}` });
+};
+// フロントサスペンションの1セット（FS_ の構成をコードを替えて使う）
+const fsSet = (pid, code, name, 状態, 登録者, 登録日, withStructure) => {
+  const toP = (f) => (f && f.startsWith('FS_') ? f.replace(/^FS_/, `${code}_`) : f);
+  const rows = [...seen.values()].filter((r) => r.区分 !== 'STD').map((r) => ({ ファイル名: toP(r.ファイル名), 品名: r.ファイル名 === 'FS_FRONT_SUSPENSION.CATProduct' ? name : r.品名, CAD: r.CAD, 区分: r.区分, 品番: String(r.品番).replace(/^FS-/, `${code}-`), 版: 1, 状態, フォルダ: pid, プロジェクト: pid, 共通部品: 0, 登録者, 登録日, 材質: r.材質 ?? '', 体積cm3: r.体積cm3 ?? '' }));
+  moreCad.push(...rows);
+  const st = structure.map((r) => ({ ...r, 親ファイル: toP(r.親ファイル), 子ファイル: toP(r.子ファイル) }));
+  if (withStructure) moreStructure.push(...st);
+  return { top: toP('FS_FRONT_SUSPENSION.CATProduct'), rows, st };
+};
+// FS-700（P-0002・DR1前）：五郎が設計中。版1を登録済み、EBOM 版1
+{
+  const r = fsSet('P-0002', 'FS', 'フロントサスペンション FS-700 総組', '登録済', 'goro', '2026-11-28', false);
+  buildEbom(r.top, r.rows, r.st, 1, 'goro', '2026-11-28 17:00', 'CADの初回登録');
+}
+// FS-500（P-0003）・FS-150S（P-0005）：旧システムから移行したCAD（版1・承認済）。出図版の記録はない
+for (const [pid, code] of [['P-0003', 'FS500'], ['P-0005', 'FS150S']]) {
+  const pj = K.pastProjects.find((x) => x.プロジェクトID === pid);
+  const r = fsSet(pid, code, `フロントサスペンション ${pj.機種} 総組`, '承認済', 'ichiro', pj.終了, true);
+  pj.TOPアセンブリ = r.top;
+  pj.備考 = '旧システムから移行したCADです（版1・承認済）。出図版の記録がないため、コピー元にできません';
+}
+// CV-800（P-0008・DR1前）：CV-600 の構成を元に五郎が設計中。版1を登録済み、EBOM 版1
+{
+  const toC = (f) => (f && f.startsWith('CV_') ? f.replace(/^CV_/, 'CV800_') : f);
+  const rows = cad.map((c) => ({ ...c, ファイル名: toC(c.ファイル名), 品名: c.ファイル名 === 'CV_CONVEYOR_UNIT.SLDASM' ? '搬送ユニット CV-800 総組' : String(c.品名).replace('0.4kW', '0.75kW'), 品番: String(c.品番).replace(/^CV-/, 'CV800-'), 版: 1, 状態: '登録済', フォルダ: 'P-0008', プロジェクト: 'P-0008', 登録者: 'goro', 登録日: '2026-12-01' }));
+  moreCad.push(...rows);
+  const st = cvStructure.map((r) => ({ ...r, 親ファイル: toC(r.親ファイル), 子ファイル: toC(r.子ファイル) }));
+  moreStructure.push(...st);
+  buildEbom('CV800_CONVEYOR_UNIT.SLDASM', rows, st, 1, 'goro', '2026-12-01 17:00', 'CADの初回登録');
+}
+for (const v of pastEbomVer) info.push({ 項目: `EBOM版:${v.製品}`, 値: '3' }, { 項目: `EBOM作成:${v.製品}`, 値: `${v.作成日時} taro` });
 const wb = XLSX.utils.book_new();
 const add = (name, data) => XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), name);
 add('情報', info);
 add('ローカルPC', [...local, ...local750]);
-add('構成', [...structure, ...structure750, ...cvStructure]);
-add('CADデータ', [...cad, ...commonCad]);
+add('構成', [...structure, ...structure750, ...cvStructure, ...pastStructure, ...moreStructure]);
+add('CADデータ', [...cad, ...commonCad, ...pastCad, ...moreCad]);
 add('履歴', history);
 add('ユーザ', users);
 add('承認ルート', routes);
@@ -433,7 +499,7 @@ add('承認依頼', requests);
 add('承認記録', []);
 add('版履歴', [...versions, ...commonCad.map((c) => ({ ファイル名: c.ファイル名, 版: 1, 区分: '承認済', 登録日: c.登録日, サイズKB: 40 }))]);
 add('CADマスタ', cadMaster);
-add('ノート', notes);
+add('ノート', [...notes, ...pastNotes]);
 add('コメント', comments);
 add('PJ_一覧', pjRows);
 add('PJ_設定', pjSet);
@@ -441,9 +507,9 @@ add('PJ_非稼働日', pjHol);
 add('PJ_項目マスタ', pjCats);
 add('PJ_ステータスマスタ', pjSts);
 add('PJ_紐づけ', pjLinks);
-add('EBOM', cvEbom);
-add('EBOM_版', ebomVersions);
-add('EBOM_版履歴', ebomHistory);
+add('EBOM', [...cvEbom, ...pastEbom, ...moreEbom]);
+add('EBOM_版', [...ebomVersions, ...pastEbomVer, ...moreEbomVer]);
+add('EBOM_版履歴', [...ebomHistory, ...pastEbom.map((r) => ({ ...r, 版: 3 })), ...moreEbom.map((r) => ({ ...r, 版: 1 }))]);
 add('PJ_雛形', tplRows);
 add('メーカー', makers);
 add('PJ_文書', pjDocs);
@@ -462,13 +528,25 @@ add('スクラップ', [
 ]);
 // プロジェクト（v0.8）：作業の単位。基本は機種ごとに1つ。メンバーは「ユーザID:管理者|編集|参照」をカンマ区切り
 add('プロジェクト', [
-  { プロジェクトID: 'P-0001', 機種: 'CV-600', コード: 'CV600', プロジェクト名: '搬送ユニット CV-600 開発', 開始: '2026-09-01', 終了: '2027-03-31', 管理者: 'taro', メンバー: 'taro:管理者,saburo:編集,hanako:参照,jiro:参照', TOPアセンブリ: 'CV_CONVEYOR_UNIT.SLDASM', TeamsチームID: 'TM01', TeamsチャネルID: 'CH12', 雛形: '中型', 現在のステータス: '最終レビュー', 状態: '進行中', 作成日時: '2026-09-01 09:00' },
-  { プロジェクトID: 'P-0002', 機種: 'FS-700', コード: 'FS700', プロジェクト名: 'フロントサスペンション開発', 開始: '2026-11-01', 終了: '2027-03-31', 管理者: 'taro', メンバー: 'taro:管理者,goro:編集,hanako:参照,jiro:参照', TOPアセンブリ: 'FS_FRONT_SUSPENSION.CATProduct', TeamsチームID: 'TM02', TeamsチャネルID: 'CH22', 雛形: '大型', 現在のステータス: 'DR1前', 状態: '進行中', 作成日時: '2026-11-01 09:00' },
+  { プロジェクトID: 'P-0001', 機種: 'CV-600', コード: 'CV600', プロジェクト名: '搬送ユニット CV-600 開発', 開始: '2026-09-01', 終了: '2027-03-31', 管理者: 'taro', メンバー: 'taro:管理者,saburo:編集,hanako:参照,jiro:参照', TOPアセンブリ: 'CV_CONVEYOR_UNIT.SLDASM', 雛形: '中型', 現在のステータス: '最終レビュー', 状態: '進行中', 作成日時: '2026-09-01 09:00', ...K.projectExtra['P-0001'] },
+  { プロジェクトID: 'P-0002', 機種: 'FS-700', コード: 'FS700', プロジェクト名: 'フロントサスペンション開発', 開始: '2026-11-01', 終了: '2027-03-31', 管理者: 'taro', メンバー: 'taro:管理者,goro:編集,saburo:参照,hanako:参照,jiro:参照', TOPアセンブリ: 'FS_FRONT_SUSPENSION.CATProduct', 雛形: '大型', 現在のステータス: 'DR1前', 状態: '進行中', 作成日時: '2026-11-01 09:00', ...K.projectExtra['P-0002'] },
+  // 五郎が管理する進行中のプロジェクト。太郎・三郎・花子は参照だけ（「自分のプロジェクトだけ」を外すと見える）
+  { プロジェクトID: 'P-0008', 機種: 'CV-800', コード: 'CV800', プロジェクト名: '搬送ユニット CV-800 開発', 開始: '2026-11-15', 終了: '2027-06-30', 管理者: 'goro', メンバー: 'goro:管理者,taro:参照,saburo:参照,hanako:参照', TOPアセンブリ: 'CV800_CONVEYOR_UNIT.SLDASM', 雛形: '中型', 現在のステータス: 'DR1前', 状態: '進行中', 作成日時: '2026-11-15 09:00', ...K.projectExtra['P-0008'] },
+  ...K.pastProjects,
 ]);
 add('取出', []);
 add('SharePoint', sharepoint);
-add('Teams_チャネル', teamsChannels);
-add('Teams_投稿', teamsPosts);
+// カンバン版（v1.1）
+add('カンバン', K.kanbanCards);
+add('カード連携', K.cardLinks);
+add('試作依頼', K.protoRequests);
+add('試験依頼', K.testRequests);
+add('試験添付', K.testAttachments);
+add('試験機', K.machines);
+add('試験機予約', K.bookings);
+add('出力テンプレート', K.reportTemplates);
+add('スペック項目', K.specItems);
+add('PJ_スペック', K.pjSpecs);
 mkdirSync(new URL('../public/', import.meta.url), { recursive: true });
-writeFileSync(new URL('../public/PLM_Demo.xlsx', import.meta.url), XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
+writeFileSync(new URL('../public/PLM_Demo.xlsx', import.meta.url), XLSX.write(wb, { type: 'buffer', bookType: 'xlsx', compression: true }));
 console.log(`PLM_Demo.xlsx: ローカルPC ${local.length + local750.length} / 構成 ${structure.length + structure750.length} / CADデータ ${cad.length + commonCad.length}`);

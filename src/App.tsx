@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { currentStep } from './guide';
+import { currentStep, flowProjectId, GUIDES } from './guide';
+import { openProjectLater } from './nav';
 import { CadMaster, Retention, Users, Wf } from './pages/Admin';
 import Common from './pages/Common';
 import Portal from './pages/Portal';
@@ -9,50 +10,48 @@ import Bom from './pages/Bom';
 import Inbox from './pages/Inbox';
 import Note from './pages/Note';
 import Project from './pages/Project';
-import Request from './pages/Request';
 import Search from './pages/Search';
 import Work from './pages/Work';
+import { Booking, ProtoList, TestList } from './pages/FlowLists';
 import { PageProps } from './pages/types';
-import { DemoData, downloadDemoData, loadDemoData, readDemoFile } from './data';
+import { DemoData, loadDemoData } from './data';
 import { Icon } from './Icon';
-import { PERSONAS, Persona, PersonaId, personaOf, SCENARIOS, ScenarioDef, ScenarioId } from './scenarios';
-
-type Mode = 'keep' | 'reset';
+import { canOpen, pagesOf, Persona, PersonaId, personaOf, SCENARIOS, ScenarioDef, ScenarioId } from './scenarios';
 
 export default function App() {
   const [data, setData] = useState<DemoData | null>(null);
   const [error, setError] = useState('');
-  const [mode, setMode] = useState<Mode>('reset');
   const [run, setRun] = useState<{ scenario: ScenarioId; persona: PersonaId } | null>(null);
-  const [loadedFrom, setLoadedFrom] = useState('初期データ');
 
   const reload = () => {
     setError('');
-    loadDemoData().then((d) => { setData(d); setLoadedFrom('初期データ'); }).catch((e) => setError(String(e.message ?? e)));
+    loadDemoData().then((d) => setData(d)).catch((e) => setError(String(e.message ?? e)));
   };
   useEffect(reload, []);
 
-  const openFile = async (file: File) => {
-    try { setData(await readDemoFile(file)); setLoadedFrom(file.name); setError(''); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-  };
-
   const scenario = SCENARIOS.find((s) => s.id === run?.scenario);
   if (scenario && run && data) {
-    return <Shell key={scenario.id} scenario={scenario} startPersona={run.persona} data={data} setData={setData} mode={mode} onExit={() => setRun(null)} onReset={reload} />;
+    return <Shell key={scenario.id} scenario={scenario} startPersona={run.persona} data={data} setData={setData} onExit={() => setRun(null)} onReset={reload} />;
   }
-  return <Home data={data} error={error} mode={mode} setMode={setMode} loadedFrom={loadedFrom} onOpenFile={openFile} onStart={(scenario, persona) => setRun({ scenario, persona })} onReset={reload} />;
+  return <Home data={data} error={error} onStart={(scenario, persona) => setRun({ scenario, persona })} />;
 }
 
 function Brand() {
-  return <span className="brand">PLM<i>console</i></span>;
+  return (
+    <span className="brand-row">
+      <span className="brand">PLM<i>console</i></span>
+      <span className="brand-sep" aria-hidden="true" />
+      <span className="brand-dp" aria-label="DesignPilot">
+        <svg className="dp-mark" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M15.8 8.2 13.4 13.4 8.2 15.8 10.6 10.6Z" fill="currentColor" /></svg>
+        <span>Design<b>Pilot</b></span>
+      </span>
+    </span>
+  );
 }
 
 function Home(p: {
-  data: DemoData | null; error: string; mode: Mode; setMode: (m: Mode) => void; loadedFrom: string;
-  onOpenFile: (f: File) => void; onStart: (s: ScenarioId, p: PersonaId) => void; onReset: () => void;
+  data: DemoData | null; error: string; onStart: (s: ScenarioId, p: PersonaId) => void;
 }) {
-  const fileRef = useRef<HTMLInputElement>(null);
   const [freeAs, setFreeAs] = useState<PersonaId>('designer');
   return (
     <div className="home">
@@ -65,31 +64,10 @@ function Home(p: {
         <section className="hero">
           <p className="eyebrow">CADデータ管理の操作デモ</p>
           <h1>プロジェクトの立ち上げから出図まで、ブラウザで操作して確かめる</h1>
-          <p className="lead">題材はバイクのフロントサスペンション。「開発フロー」では設計責任者・設計担当者・購買・試験の担当を切り替えながら、新しい機種の開発を1サイクル通して操作します。次に押す場所が光るので、順に操作するだけで流れを体験できます。</p>
+          <p className="lead">題材はバイクのフロントサスペンション。「開発フロー」では設計責任者・設計担当者・試作管理係・試験部を切り替えながら、新しい機種の開発を1サイクル通して操作します。次に押す場所が光るので、順に操作するだけで流れを体験できます。</p>
         </section>
 
-        <section className="keep-panel" aria-label="操作内容の扱い">
-          <div className="keep-row">
-            <div className="keep-text">
-              <b>操作した内容</b>
-              <span>{p.mode === 'keep' ? '画面の右上から、操作後のデータをExcelでダウンロードできます。次回はそのExcelを読み込んで続きから操作できます。' : 'シナリオを選び直すか「リセット」を押すと、最初の状態に戻ります。'}</span>
-            </div>
-            <div className="toggle" role="radiogroup" aria-label="操作した内容">
-              <button type="button" role="radio" aria-checked={p.mode === 'reset'} className={p.mode === 'reset' ? 'on' : ''} onClick={() => p.setMode('reset')}>初期状態に戻す</button>
-              <button type="button" role="radio" aria-checked={p.mode === 'keep'} className={p.mode === 'keep' ? 'on' : ''} onClick={() => p.setMode('keep')}>Excelで残す</button>
-            </div>
-          </div>
-          {p.mode === 'keep' && (
-            <div className="keep-row sub">
-              <span className="muted">いま使っているデータ：<b>{p.loadedFrom}</b></span>
-              <span className="grow" />
-              <input ref={fileRef} type="file" accept=".xlsx" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) p.onOpenFile(f); e.target.value = ''; }} />
-              <button type="button" className="btn" onClick={() => fileRef.current?.click()}>保存したExcelを読み込む</button>
-              <button type="button" className="btn ghost" onClick={p.onReset}>初期データに戻す</button>
-            </div>
-          )}
-          {p.error && <p className="error" role="alert">{p.error}</p>}
-        </section>
+        {p.error && <p className="error" role="alert">{p.error}</p>}
 
         <section className="cards">
           {SCENARIOS.map((s) => (
@@ -115,20 +93,20 @@ function Home(p: {
                 </div>
               )}
               <div className="card-foot">
-                <span className="mono muted">{s.steps.length ? `${s.steps.length}ステップ・約${s.minutes}分` : '手順ガイドなし'}</span>
+                <span className="mono muted">{s.steps.length ? `${GUIDES[s.id].length}手順・約${s.minutes}分` : '手順ガイドなし'}</span>
                 <button type="button" className="btn primary" disabled={!p.data} onClick={() => p.onStart(s.id, s.steps.length ? s.start : freeAs)}>{s.title}を始める</button>
               </div>
             </article>
           ))}
         </section>
 
-        <p className="muted small">2つのシナリオはデータを共有します。開発フローで作ったプロジェクトは、フリー操作でも続きを触れます。</p>
+        <p className="muted small">2つのシナリオはデータを共有します。開発フローで作ったプロジェクトは、フリー操作でも続きを触れます。操作した内容は残りません。ページを開き直すと最初の状態に戻ります。</p>
       </main>
     </div>
   );
 }
 
-function Shell(p: { scenario: ScenarioDef; startPersona: PersonaId; data: DemoData; setData: (d: DemoData) => void; mode: Mode; onExit: () => void; onReset: () => void }) {
+function Shell(p: { scenario: ScenarioDef; startPersona: PersonaId; data: DemoData; setData: (d: DemoData) => void; onExit: () => void; onReset: () => void }) {
   const sc = p.scenario;
   const [pid, setPid] = useState<PersonaId>(p.startPersona);
   const s: Persona = personaOf(pid);
@@ -138,7 +116,7 @@ function Shell(p: { scenario: ScenarioDef; startPersona: PersonaId; data: DemoDa
   const [ui, setUi] = useState<Set<string>>(() => new Set());
   const mark = (e: string) => setUi((u) => (u.has(e) ? u : new Set(u).add(e)));
   const timer = useRef<number>();
-  const current = s.menu.find((m) => m.id === page) ?? s.menu[0];
+  const current = pagesOf(s).find((m) => m.id === page) ?? s.menu[0];
   const me = p.data['ユーザ']?.find((u) => u['ユーザID'] === s.userId);
   const guide = currentStep(sc.id, p.data, ui);
   const mine = !!guide.step && guide.step.who === pid;
@@ -146,12 +124,18 @@ function Shell(p: { scenario: ScenarioDef; startPersona: PersonaId; data: DemoDa
   const toast = (m: string) => { setMsg(m); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setMsg(''), 3500); };
   const hl = (t: string) => (mine && guide.page === current.id && guide.target === t ? 'guide-hl' : '');
   const props: PageProps = { data: p.data, setData: p.setData, me: s, hl, toast, go: setPage, mark };
+  /** 手順ガイドの画面がプロジェクトなら、流れのプロジェクトを手順のタブで開く */
+  const openGuideProject = (pg: string) => {
+    const id = flowProjectId(p.data);
+    if (id && (pg === 'projects' || pg === 'project')) openProjectLater(id, pg === 'projects' ? guide.tab : '');
+  };
   /** ユーザーを切り替える。いまの手順がそのユーザーのものなら、その画面を開く */
   const switchTo = (next: PersonaId) => {
     const np = personaOf(next);
     setPid(next);
     const want = guide.step && guide.step.who === next ? guide.page : page;
-    setPage(np.menu.some((m) => m.id === want) ? want : 'portal');
+    if (guide.step && guide.step.who === next) openGuideProject(want);
+    setPage(canOpen(np, want) ? want : 'portal');
     toast(`${np.person}（${np.title}）に切り替えました`);
   };
 
@@ -170,9 +154,6 @@ function Shell(p: { scenario: ScenarioDef; startPersona: PersonaId; data: DemoDa
           </select>
           <span className="muted-on-dark">{me?.['部門'] ?? s.dept}</span>
         </label>
-        {p.mode === 'keep' && (
-          <button type="button" className="btn dark" onClick={() => downloadDemoData(p.data)}><Icon name="download" size={16} />Excelでダウンロード</button>
-        )}
         <button type="button" className="btn dark" onClick={p.onExit}>シナリオを変える</button>
         <button type="button" className="btn dark" onClick={() => { p.onReset(); setPage('portal'); setUi(new Set()); setPid(p.startPersona); }}><Icon name="reset" size={16} />リセット</button>
       </header>
@@ -194,7 +175,6 @@ function Shell(p: { scenario: ScenarioDef; startPersona: PersonaId; data: DemoDa
             : current.id === 'scrap' ? <Scrap {...props} />
             : current.id === 'work' ? <Work {...props} />
             : current.id === 'search' ? <Search {...props} />
-            : current.id === 'request' ? <Request {...props} />
             : current.id === 'inbox' ? <Inbox {...props} />
             : current.id === 'users' ? <Users {...props} />
             : current.id === 'wf' ? <Wf {...props} />
@@ -202,13 +182,17 @@ function Shell(p: { scenario: ScenarioDef; startPersona: PersonaId; data: DemoDa
             : current.id === 'members' ? <ProjectMembers {...props} />
             : current.id === 'projects' ? <Projects {...props} />
             : current.id === 'common' ? <Common {...props} />
+            : current.id === 'purchase' ? <Common key="buy" {...props} initialView="buy" />
             : current.id === 'cadMaster' ? <CadMaster {...props} />
             : current.id === 'note' ? <Note {...props} />
             : current.id === 'project' ? <Project {...props} />
             : current.id === 'bom' ? <Bom {...props} />
+            : current.id === 'protoList' ? <ProtoList {...props} />
+            : current.id === 'testList' ? <TestList {...props} />
+            : current.id === 'booking' ? <Booking {...props} />
             : <Placeholder title={current.label} stage={current.stage} />}
         </main>
-        {guide.steps.length > 0 && <Guide guide={guide} page={current.id} persona={pid} go={setPage} switchTo={switchTo} />}
+        {guide.steps.length > 0 && <Guide guide={guide} page={current.id} persona={pid} go={(pg) => { openGuideProject(pg); setPage(pg); }} switchTo={switchTo} />}
       </div>
       {msg && <div className="toast" role="status">{msg}</div>}
     </div>
@@ -219,7 +203,7 @@ function Placeholder({ title, stage }: { title: string; stage: number }) {
   return (
     <div className="page">
       <h1>{title}</h1>
-      <div className="placeholder">この画面は段階{stage}で作ります。</div>
+      <div className="placeholder">{stage ? `この画面はパート${'①②③④⑤'[stage - 1]}で作ります。` : 'この画面は準備中です。'}</div>
     </div>
   );
 }
@@ -235,19 +219,19 @@ function Guide({ guide, page, persona, go, switchTo }: { guide: ReturnType<typeo
       <aside className="guide folded" aria-label="操作ガイド（たたんだ状態）">
         {fold}
         <button type="button" className="guide-vert" onClick={() => setFolded(false)}>操作ガイド</button>
-        <span className={`num${reached ? ' ok' : ''}`} title={reached ? 'ここまで完了' : `手順 ${guide.index + 1} / ${total}`}>{reached ? '✓' : guide.index + 1}</span>
+        <span className={`num${reached ? ' ok' : ''}`} title={reached ? '完了' : `手順 ${guide.index + 1} / ${total}`}>{reached ? '✓' : guide.index + 1}</span>
         <span className="mono muted small">/{total}</span>
       </aside>
     );
   }
   return (
     <aside className="guide" aria-label="操作ガイド">
-      <div className="guide-head"><span className="eyebrow">操作ガイド</span><span className="grow" /><span className="mono muted">{reached ? `${guide.built}まで完了` : `${guide.index + 1} / ${total}`}</span>{fold}</div>
-      <div className="bar"><div style={{ width: `${(guide.index / total) * 100}%` }} /></div>
+      <div className="guide-head"><span className="eyebrow">操作ガイド</span><span className="grow" /><span className="mono muted">{reached ? '完了' : `${guide.index + 1} / ${total}`}</span>{fold}</div>
+      <div className="bar"><div style={{ width: `${(Math.min(guide.index, guide.built) / guide.built) * 100}%` }} /></div>
       {reached && (
         <div className="guide-done">
-          <b>手順{guide.built}まで完了しました</b>
-          <span>手順{guide.built + 1}「{guide.steps[guide.built]?.title}」から先は、まだ作っている途中です（次のパートで追加します）。今は手順{guide.built + 1}へ進めないので、上のバーでユーザーを切り替えて、ここまでの画面を自由に触ってください。</span>
+          <b>おつかれさまでした。出図まで1サイクル完了です</b>
+          <span>ここからはフリー操作です。上のバーでユーザーを切り替えて、ポータル・スケジュール・BOMエディター・note・試験機の予約状況など、好きな画面を自由に触ってください。最初からやり直すときは右上の「リセット」を押します。</span>
         </div>
       )}
       <ol className="guide-steps">
@@ -255,7 +239,7 @@ function Guide({ guide, page, persona, go, switchTo }: { guide: ReturnType<typeo
           const who = personaOf(st.who);
           const tag = <span className={`who-tag who-${st.who}`}>{who.title}</span>;
           if (i < guide.index) return <li key={st.title} className="done"><span className="num">✓</span><span>{st.title}</span></li>;
-          if (i === guide.index && !st.later) {
+          if (i === guide.index && !st.end) {
             return (
               <li key={st.title} className="now">
                 <span className="num">{i + 1}</span>
@@ -274,11 +258,8 @@ function Guide({ guide, page, persona, go, switchTo }: { guide: ReturnType<typeo
               </li>
             );
           }
-          if (st.later && i === guide.built) {
-            // 作っていない手順の先頭：ここで止まることがわかるように区切る
-            return <li key={st.title} className="later later-first"><span className="num">{i + 1}</span><span>{st.title} {tag}<span className="tag warn">準備中</span><span className="muted small">ここから先は次のパートで作ります</span></span></li>;
-          }
-          return <li key={st.title} className={st.later ? 'later' : ''}><span className="num">{i + 1}</span><span>{st.title} {tag}{st.later ? <span className="tag warn">準備中</span> : null}</span></li>;
+          if (st.end) return <li key={st.title} className={reached ? 'done' : ''}><span className="num">{reached ? '✓' : i + 1}</span><span>{st.title}<span className="muted small">（だれでも）</span></span></li>;
+          return <li key={st.title}><span className="num">{i + 1}</span><span>{st.title} {tag}</span></li>;
         })}
       </ol>
     </aside>

@@ -7,13 +7,15 @@ import { Icon } from '../Icon';
 import { openNoteLater, openProjectLater, openScrapLater, peekPendingProject, clearPendingProject, setReturnProject, takePendingTab } from '../nav';
 import { flowProjectId } from '../guide';
 import {
-  addRow, cadMaterial, cadOf, changedLocal, createProject, diffEbom, DiffRow, ebomAt, ebomVersions, isRevised, PROJECT_STATUSES, reuploadToProject, reviseDesign, setProjectStatus, templateBars, templateNames, isCommon, makerName, newNoteId, noteAccess, purchaseOf, Member, now, parseMembers, PERMS, Perm, projectOf, projectPerm, ProjectForm,
+  addRow, cadMaterial, cadOf, checkedOutBy, downloadAssembly, DownloadMode, downloadPlan, changedLocal, createProject, diffEbom, DiffRow, ebomAt, ebomVersions, isRevised, PROJECT_STATUSES, reuploadToProject, reviseDesign, setProjectStatus, templateBars, templateNames, isCommon, makerName, newNoteId, noteAccess, purchaseOf, Member, now, parseMembers, PERMS, Perm, projectOf, projectPerm, ProjectForm,
   setMembers, sheet, uploadPlan, FLOW_ROUTE, requestApproval, routeSteps, uploadToProject, UploadItem, userName, visibleProjects,
 } from '../store';
 import { PageProps } from './types';
 import { ProjectDocs, ProjectTrials } from './ProjectInfo';
-import { ProjectTeams, TeamsPicker } from './ProjectTeams';
 import { CadBadge, StatusPill } from './Work';
+import { CardBoard, ProjectBoard, tileHl } from './Kanban';
+import CopyCreate from './CopyCreate';
+import { cardsOf, markDesignChange } from '../kanban';
 
 export const UPLOAD_SECONDS = 3;
 /** 試作・試験情報タブの中で光る手順 */
@@ -30,6 +32,7 @@ export default function Projects(props: PageProps) {
   const { data, me, hl } = props;
   const [open, setOpen] = useState<string>(() => { const p = peekPendingProject(); clearPendingProject(); return p; });
   const [creating, setCreating] = useState(false);
+  const [view, setView] = useState<'board' | 'table'>('board');
   const list = visibleProjects(data, me.userId);
   const pj = open ? projectOf(data, open) : undefined;
 
@@ -37,7 +40,7 @@ export default function Projects(props: PageProps) {
 
   // 開発フローの手順がプロジェクトの中にあるときは、そのプロジェクトの行を光らせる
   const flowId = flowProjectId(data);
-  const rowHl = ['pj-upload', 'pj-ok', 'pj-revise', 'pj-ebom', 'pj-diff', 'pj-note', 'pj-request', ...TRIAL_TARGETS].map(hl).find(Boolean) ?? '';
+  const rowHl = ['pj-download', 'pj-upload', 'pj-ok', 'pj-revise', 'pj-ebom', 'pj-diff', 'pj-note', 'pj-request', ...TRIAL_TARGETS].map(hl).find(Boolean) ?? '';
   return (
     <div className="page">
       <div className="page-title">
@@ -46,8 +49,15 @@ export default function Projects(props: PageProps) {
         <span className="grow" />
         <button type="button" className={`btn primary ${hl('pj-new')}`} onClick={() => setCreating(true)}>＋ 新規プロジェクト</button>
       </div>
-      <section className="panel">
-        <div className="panel-head"><b>参加しているプロジェクト</b><span className="muted small">{list.length}件・誰でも新しく作れます</span></div>
+      <div className="row">
+        <div className="toggle" role="radiogroup" aria-label="表示">
+          <button type="button" role="radio" aria-checked={view === 'board'} className={view === 'board' ? 'on' : ''} onClick={() => setView('board')}>カンバン</button>
+          <button type="button" role="radio" aria-checked={view === 'table'} className={view === 'table' ? 'on' : ''} onClick={() => setView('table')}>表</button>
+        </div>
+      </div>
+      {view === 'board' && <ProjectBoard {...props} open={setOpen} hlId={flowId} hlClass={rowHl} />}
+      {view === 'table' && <section className="panel">
+        <div className="panel-head"><b>見られるプロジェクト</b><span className="muted small">{list.length}件・誰でも新しく作れます</span></div>
         <div className="table-wrap">
           <table>
             <thead><tr><th>プロジェクト名</th><th>機種</th><th>コード</th><th>期間</th><th>現在のステータス</th><th>管理者</th><th>自分の権限</th><th>CADデータ</th></tr></thead>
@@ -67,19 +77,25 @@ export default function Projects(props: PageProps) {
             </tbody>
           </table>
         </div>
-      </section>
+      </section>}
       {creating && <CreateDialog {...props} onClose={(id) => { setCreating(false); if (id) setOpen(id); }} />}
     </div>
   );
 }
 
-function CreateDialog({ data, setData, me, hl, toast, onClose }: PageProps & { onClose: (id?: string) => void }) {
+/** 新規作成：全く新しく作る（CADはあとでアップロード）／既存プロジェクトから作る（コピー、§11.7） */
+function CreateDialog(props: PageProps & { onClose: (id?: string) => void }) {
+  const [mode, setMode] = useState<'new' | 'copy'>('new');
+  if (mode === 'copy') return <CopyCreate {...props} onBack={() => setMode('new')} />;
+  return <NewDialog {...props} toCopy={() => setMode('copy')} />;
+}
+
+function NewDialog({ data, setData, me, hl, toast, onClose, toCopy }: PageProps & { onClose: (id?: string) => void; toCopy: () => void }) {
   const tpls = templateNames(data);
   const endOf = (tpl: string, start: string) => { const b = templateBars(data, tpl, start); return b.reduce((m, x) => (x.終了日 > m ? x.終了日 : m), start); };
   const [f, setF] = useState<ProjectForm>(() => ({ 機種: 'FS-750', コード: 'FS750', プロジェクト名: 'FS-750 フロントサスペンション開発', 開始: '2027-01-06', 終了: endOf('中型', '2027-01-06'), 雛形: tpls.includes('中型') ? '中型' : tpls[0] ?? '' }));
   const bars = f.雛形 ? templateBars(data, f.雛形, f.開始) : [];
   const [members, setM] = useState<Member[]>([{ user: 'saburo', perm: '編集' }, { user: 'rokuko', perm: '参照' }, { user: 'shichiro', perm: '参照' }, { user: 'jiro', perm: '参照' }].filter((m) => m.user !== me.userId) as Member[]);
-  const [teams, setTeams] = useState({ team: 'TM02', channel: 'CH23' });
   const [busy, setBusy] = useState(false);
   const users = sheet(data, 'ユーザ').filter((u) => u['ユーザID'] !== me.userId && Number(u['有効']) !== 0);
   const ok = f.機種 && f.コード && f.プロジェクト名 && f.開始 && f.終了 && f.開始 <= f.終了;
@@ -91,6 +107,10 @@ function CreateDialog({ data, setData, me, hl, toast, onClose }: PageProps & { o
       <div className="modal wide">
         <div className="modal-head"><h2 id="pj-new-title">新規プロジェクト</h2></div>
         <div className="modal-body">
+          <div className="how-create" role="radiogroup" aria-label="作り方">
+            <button type="button" role="radio" aria-checked="true" className="on"><b>全く新しく作る</b><span className="muted small">CADデータはあとでローカルPCからアップロードします</span></button>
+            <button type="button" role="radio" aria-checked="false" className={hl('pj-new')} onClick={toCopy}><b>既存プロジェクトから作る</b><span className="muted small">似たプロジェクトを探して、出図版のCADを新しい品番でコピーします</span></button>
+          </div>
           <p className="muted small">作ったあなたがこのプロジェクトの管理者になります。メンバーには「参照」か「編集」を付けます。</p>
           <div className="form-grid">
             {field('機種', '機種')}{field('コード', 'コード')}
@@ -113,9 +133,6 @@ function CreateDialog({ data, setData, me, hl, toast, onClose }: PageProps & { o
             </div>
           )}
           <p className="muted small">作成すると、この日程がプロジェクトのスケジュールに入ります（あとからスケジュール画面で直せます）。ドキュメントのフォルダ（{'仕様書・レビュー会・DR・試作・試験・議事録'}）と、note・スクラップの置き場もできます。</p>
-          <b className="small">Teamsのチャネル</b>
-          <TeamsPicker data={data} team={teams.team} channel={teams.channel} idPrefix="pjf-teams" onChange={(team, channel) => setTeams({ team, channel })} />
-          <p className="muted small">選んだチャネルの投稿を、プロジェクトの「Teams」タブで読めます。あとから変えることもできます。</p>
           <b className="small">メンバー</b>
           <div className="member-pick">
             <div className="member-row"><span>{me.person}</span><span className="tag">管理者（作成者）</span></div>
@@ -137,11 +154,11 @@ function CreateDialog({ data, setData, me, hl, toast, onClose }: PageProps & { o
         </div>
         <div className="modal-foot">
           <button type="button" className="btn" onClick={() => onClose()}>キャンセル</button>
-          <button type="button" className={`btn primary ${hl('pj-new')}`} disabled={!ok || busy} onClick={() => {
+          <button type="button" className="btn primary" disabled={!ok || busy} onClick={() => {
             // 2秒の処理中画面のあとで作る（スケジュール・フォルダ・note・スクラップの置き場を用意している体）
             setBusy(true);
             window.setTimeout(() => {
-              const r = createProject(data, f, members, me.userId, teams);
+              const r = createProject(data, f, members, me.userId);
               setData(r.data);
               toast(`プロジェクト「${f.プロジェクト名}」を作りました（雛形：${f.雛形 || 'なし'}・ステータス：準備中）。あなたが管理者です`);
               onClose(r.id);
@@ -169,19 +186,18 @@ export function ProjectStatus({ s }: { s: unknown }) {
   return v ? <span className={`status-pill st-${v}`}>{v}</span> : <span className="muted small">—</span>;
 }
 
-type Tab = 'cad' | 'ebom' | 'docs' | 'trials' | 'notes' | 'teams' | 'scrap' | 'members';
+type Tab = 'kanban' | 'cad' | 'ebom' | 'docs' | 'trials' | 'notes' | 'scrap' | 'members';
 
 function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
   const { data, setData, me, hl, toast, mark, go, pj, back } = props;
   const id = String(pj['プロジェクトID']);
-  const [tab, setTab] = useState<Tab>(() => (takePendingTab() || 'cad') as Tab);
+  const [tab, setTab] = useState<Tab>(() => (takePendingTab() || 'kanban') as Tab);
   const [picking, setPicking] = useState(false);
   const [loading, setLoading] = useState<string>('');
   const [confirm, setConfirm] = useState<string>('');
-  const [requesting, setRequesting] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [dlBusy, setDlBusy] = useState<{ top: string; mode: DownloadMode; overwrite: boolean } | null>(null);
   const edit = canEdit(pj, me.userId);
-  // このプロジェクトのTOPアセンブリで出した試作出図の申請（差戻しは除く）
-  const flowReq = sheet(data, '承認依頼').find((r) => r['ルート'] === FLOW_ROUTE && r['ファイル名'] === pj['TOPアセンブリ'] && r['状態'] !== '差戻し');
   const cads = sheet(data, 'CADデータ').filter((c) => c['プロジェクト'] === id);
   const top = String(pj['TOPアセンブリ'] ?? '');
   const scraps = sheet(data, 'スクラップ').filter((x) => x['プロジェクト'] === id && noteAccess(x, me.userId));
@@ -201,12 +217,23 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
     return () => window.clearTimeout(t);
   }, [loading]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    if (!dlBusy) return;
+    const t = window.setTimeout(() => {
+      const plan = downloadPlan(data, dlBusy.top, me.userId);
+      setData(downloadAssembly(data, dlBusy.top, dlBusy.mode, dlBusy.overwrite, me.userId));
+      setDlBusy(null);
+      toast(`${plan.total}件をローカルPC（C:\\Work\\${me.userId}）へ${dlBusy.mode === 'チェックアウト' ? 'チェックアウト' : '参照取出'}しました${!dlBusy.overwrite && plan.onPc ? `。PCにあった${plan.onPc}件は上書きしていません` : ''}`);
+    }, UPLOAD_SECONDS * 1000);
+    return () => window.clearTimeout(t);
+  }, [dlBusy]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <div className="page">
       <div className="page-title">
         <button type="button" className="btn sm ghost" onClick={back}>← 一覧</button>
         <h1>{pj['プロジェクト名']}</h1>
-        <span className="muted">{pj['機種']}・<span className="mono">{pj['コード']}</span>・<span className="mono">{pj['開始']} 〜 {pj['終了']}</span>・管理者 {userName(data, String(pj['管理者']))}{pj['雛形'] ? `・雛形 ${pj['雛形']}` : ''}</span>
+        <span className="muted">{pj['機種']}・<span className="mono">{pj['コード']}</span>・<span className="mono">{pj['開始']} 〜 {pj['終了']}</span>・管理者 {userName(data, String(pj['管理者']))}{pj['雛形'] ? `・雛形 ${pj['雛形']}` : ''}{pj['コピー元'] ? `・コピー元 ${projectOf(data, String(pj['コピー元']))?.['機種'] ?? pj['コピー元']}（出図版）` : ''}</span>
         {projectPerm(pj, me.userId) === '管理者' ? (
           <select className="input sm" aria-label="現在のステータス" value={String(pj['現在のステータス'] ?? '')} onChange={(e) => { setData(setProjectStatus(data, id, e.target.value)); toast(`ステータスを「${e.target.value}」にしました`); }}>
             {!pj['現在のステータス'] && <option value="">—</option>}
@@ -215,31 +242,30 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
         ) : <ProjectStatus s={pj['現在のステータス']} />}
         <span className="grow" />
         <button type="button" className="btn" onClick={() => { openProjectLater(id); go('project'); }}><Icon name="gantt" size={16} />スケジュール</button>
-        {edit && top && cadOf(data, top) && (
-          <button type="button" className={`btn ${hl('pj-request')}`} disabled={!!flowReq} title={flowReq ? `${flowReq['依頼ID']} で申請済み（${flowReq['状態']}）` : undefined} onClick={() => setRequesting(true)}><Icon name="send" size={16} />{flowReq ? `試作出図 ${flowReq['状態']}` : '承認申請（試作出図）'}</button>
-        )}
-        {edit && <button type="button" className={`btn primary ${hl('pj-upload') || (picking ? '' : hl('pj-revise'))}`} onClick={() => setPicking(true)}><Icon name="download" size={16} />ローカルPCからアップロード</button>}
+        {tab === 'cad' && cads.length > 0 && <button type="button" className={`btn ${hl('pj-download')}`} onClick={() => setDownloading(true)}><Icon name="download" size={16} />CADデータをダウンロード</button>}
+        {edit && tab === 'cad' && <button type="button" className={`btn primary ${hl('pj-upload') || (picking ? '' : hl('pj-revise'))}`} onClick={() => setPicking(true)}><Icon name="upload" size={16} />ローカルPCからアップロード</button>}
       </div>
       <section className="panel">
         <div className="tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={tab === 'cad'} className={tab === 'cad' ? 'on' : ''} onClick={() => setTab('cad')}>CADデータ<span className="count">{cads.length}</span></button>
+          <button type="button" role="tab" aria-selected={tab === 'kanban'} className={tab === 'kanban' ? 'on' : hl('kb-add') || cardsOf(data, id).map((c) => tileHl(hl, c)).find(Boolean) || ''} onClick={() => setTab('kanban')}>カンバン<span className="count">{sheet(data, 'カンバン').filter((c) => c['プロジェクトID'] === id).length}</span></button>
+          <button type="button" role="tab" aria-selected={tab === 'cad'} className={tab === 'cad' ? 'on' : hl('pj-download') || hl('pj-upload') || hl('pj-revise')} onClick={() => setTab('cad')}>CADデータ<span className="count">{cads.length}</span></button>
           <button type="button" role="tab" aria-selected={tab === 'ebom'} className={`${tab === 'ebom' ? 'on' : ''} ${tab !== 'ebom' ? hl('pj-ebom') || hl('pj-diff') : ''}`} onClick={() => { setTab('ebom'); if (top) mark('pj-ebom'); }}>EBOM</button>
           <button type="button" role="tab" aria-selected={tab === 'docs'} className={tab === 'docs' ? 'on' : ''} onClick={() => setTab('docs')}>ドキュメント</button>
           <button type="button" role="tab" aria-selected={tab === 'trials'} className={tab === 'trials' ? 'on' : TRIAL_TARGETS.map(hl).find(Boolean) ?? ''} onClick={() => setTab('trials')}>試作・試験情報</button>
           <button type="button" role="tab" aria-selected={tab === 'notes'} className={`${tab === 'notes' ? 'on' : hl('pj-note')}`} onClick={() => setTab('notes')}>note<span className="count">{notes.length}</span></button>
-          <button type="button" role="tab" aria-selected={tab === 'teams'} className={tab === 'teams' ? 'on' : ''} onClick={() => setTab('teams')}>Teams</button>
           <button type="button" role="tab" aria-selected={tab === 'scrap'} className={tab === 'scrap' ? 'on' : ''} onClick={() => setTab('scrap')}>スクラップ<span className="count">{scraps.length}</span></button>
           <button type="button" role="tab" aria-selected={tab === 'members'} className={tab === 'members' ? 'on' : ''} onClick={() => setTab('members')}>メンバーと権限<span className="count">{parseMembers(pj['メンバー']).length}</span></button>
         </div>
+        {tab === 'kanban' && <CardBoard {...props} pid={id} />}
         {tab === 'cad' && (
           cads.length === 0
             ? <div className="empty-big"><p>まだCADデータがありません。</p>{edit && <p className="muted small">「ローカルPCからアップロード」でTOPアセンブリを選ぶと、子ファイルも一緒に登録されます。</p>}</div>
             : <div className="table-wrap tall">
               <table>
-                <thead><tr><th>ファイル名</th><th>品名</th><th>品番</th><th>CAD</th><th>版</th><th>状態</th><th>登録者</th></tr></thead>
+                <thead><tr><th>ファイル名</th><th>品名</th><th>品番</th><th>CAD</th><th>版</th><th>状態</th><th>登録者</th>{cads.some((c) => c['派生元']) && <th>派生元</th>}</tr></thead>
                 <tbody>
                   {cads.map((c) => (
-                    <tr key={String(c['ファイル名'])}><td className="ellipsis">{c['ファイル名']}</td><td>{c['品名']}</td><td className="mono">{c['品番']}</td><td><CadBadge cad={c['CAD']} /></td><td className="mono">{c['版']}</td><td><StatusPill s={c['状態']} /></td><td>{userName(data, String(c['登録者']))}</td></tr>
+                    <tr key={String(c['ファイル名'])}><td className="ellipsis">{c['ファイル名']}</td><td>{c['品名']}</td><td className="mono">{c['品番']}</td><td><CadBadge cad={c['CAD']} /></td><td className="mono">{c['版']}</td><td><StatusPill s={c['状態']} /></td><td>{userName(data, String(c['登録者']))}</td>{cads.some((x) => x['派生元']) && <td className="mono small ellipsis">{c['派生元'] || '—'}</td>}</tr>
                   ))}
                 </tbody>
               </table>
@@ -274,14 +300,13 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
             )}
           </div>
         )}
-        {tab === 'teams' && <ProjectTeams data={data} setData={setData} pj={pj} me={me.userId} edit={edit} toast={toast} go={go} />}
         {tab === 'scrap' && (
           <div className="detail-body">
-            {scraps.length === 0 ? <p className="muted small">このプロジェクトに紐づいたスクラップはありません。スクラップの画面か、Teamsタブの投稿から紐づけられます。</p> : (
+            {scraps.length === 0 ? <p className="muted small">このプロジェクトに紐づいたスクラップはありません。スクラップの画面から紐づけられます。</p> : (
               <div className="note-cards pj-cards">
                 {[...scraps].sort((a, b) => Number(b['ピン']) - Number(a['ピン']) || String(b['作成日時']).localeCompare(String(a['作成日時']))).map((x) => (
                   <button key={String(x['スクラップID'])} type="button" className={`note-card scrap-card c-${x['色'] || 'none'}`} onClick={() => { openScrapLater(String(x['スクラップID'])); setReturnProject(id, 'scrap'); go('scrap'); }}>
-                    <span className="nc-top"><span className="tag">{x['種類'] === 'URL' ? 'Web' : x['種類'] === 'Teams' ? 'Teams' : '本文'}</span><b className="ellipsis">{x['タイトル'] || '無題'}</b>{Number(x['ピン']) === 1 && <span aria-label="ピン留め">📌</span>}</span>
+                    <span className="nc-top"><span className="tag">{x['種類'] === 'URL' ? 'Web' : '本文'}</span><b className="ellipsis">{x['タイトル'] || '無題'}</b>{Number(x['ピン']) === 1 && <span aria-label="ピン留め">📌</span>}</span>
                     <span className="muted small ellipsis">{x['サイト'] || x['出どころ'] || ''}</span>
                     <span className="nc-body">{x['要約'] || (x['URL'] ? String(x['URL']) : '')}</span>
                     {x['メモ'] ? <span className="sc-memo small">✎ {x['メモ']}</span> : null}
@@ -296,7 +321,17 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
         {tab === 'members' && <MembersEditor data={data} setData={setData} pj={pj} me={me.userId} toast={toast} hl={hl} />}
       </section>
 
-      {requesting && <RequestDialog {...props} top={top} onClose={(ok) => { setRequesting(false); if (ok) setTab('cad'); }} />}
+      {downloading && <DownloadDialog data={data} pid={id} top={top} user={me.userId} edit={edit} hl={hl} onCancel={() => setDownloading(false)} onOk={(o) => { setDownloading(false); setDlBusy(o); }} />}
+      {dlBusy && (
+        <div className="loading-back" role="alertdialog" aria-modal="true" aria-busy="true" aria-labelledby="dl-title">
+          <div className="loading-box">
+            <span className="spinner" aria-hidden="true" />
+            <b id="dl-title">ダウンロード中…</b>
+            <span className="muted small">{dlBusy.top} と子ファイル</span>
+            <div className="bar"><div className="fill-anim" style={{ animationDuration: `${UPLOAD_SECONDS}s` }} /></div>
+          </div>
+        </div>
+      )}
       {picking && <PickDialog data={data} setData={setData} user={me.userId} hl={hl} toast={toast} onCancel={() => setPicking(false)} onUpload={(f) => { setPicking(false); setLoading(f); }} />}
       {loading && (
         <div className="loading-back" role="alertdialog" aria-modal="true" aria-busy="true" aria-labelledby="loading-title">
@@ -316,6 +351,7 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
         if (cadOf(data, confirm)) {
           // 再登録：変わったファイルの版を上げ、EBOMを次の版にする
           const next = reuploadToProject(data, id, confirm, me.userId);
+          markDesignChange(next, [confirm, ...changedLocal(data, confirm)]);
           setData(next);
           setConfirm('');
           setTab('ebom');
@@ -332,7 +368,7 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
 }
 
 /** 承認申請（試作出図）：設計承認（設計責任者）→ 購買承認（購買担当）の2段 */
-function RequestDialog({ data, setData, me, hl, toast, top, onClose }: PageProps & { top: string; onClose: (ok: boolean) => void }) {
+export function RequestDialog({ data, setData, me, hl, toast, top, onClose }: PageProps & { top: string; onClose: (ok: boolean) => void }) {
   const c = cadOf(data, top);
   const steps = routeSteps(data, FLOW_ROUTE);
   const [comment, setComment] = useState('試作出図をお願いします。EBOM 版2（フェンダ補強プレート追加など）を反映しています。');
@@ -370,13 +406,66 @@ function RequestDialog({ data, setData, me, hl, toast, top, onClose }: PageProps
   );
 }
 
+/** プロジェクトのCADをローカルPCへダウンロード（取出）する。アセンブリを選ぶと子ファイルも一緒に */
+function DownloadDialog({ data, pid, top, user, edit, hl, onCancel, onOk }: { data: DemoData; pid: string; top: string; user: string; edit: boolean; hl: (t: string) => string; onCancel: () => void; onOk: (o: { top: string; mode: DownloadMode; overwrite: boolean }) => void }) {
+  const asm = sheet(data, 'CADデータ').filter((c) => c['プロジェクト'] === pid && c['区分'] === 'ASSY').sort((a, b) => Number(b['ファイル名'] === top) - Number(a['ファイル名'] === top));
+  const [sel, setSel] = useState(top || String(asm[0]?.['ファイル名'] ?? ''));
+  const [mode, setMode] = useState<DownloadMode>(edit ? 'チェックアウト' : '参照取出');
+  const [overwrite, setOverwrite] = useState(false);
+  const plan = sel ? downloadPlan(data, sel, user) : null;
+  return (
+    <div className="modal-back" role="dialog" aria-modal="true" aria-labelledby="dl-dlg-title">
+      <div className="modal wide">
+        <div className="modal-head"><h2 id="dl-dlg-title">CADデータをダウンロード</h2></div>
+        <div className="modal-body">
+          <p className="muted small">ローカルPCの作業フォルダ <span className="mono">C:\Work\{user}</span>（デモ用の仮想フォルダ）へ取り出します。アセンブリを選ぶと、その下の子ファイルもまとめて取り出します。共通部品はいつも参照取出です。</p>
+          <div className="list pick-list" role="listbox" aria-label="ダウンロードするアセンブリ">
+            {asm.map((r) => {
+              const f = String(r['ファイル名']);
+              return (
+                <div key={f} role="option" aria-selected={sel === f} tabIndex={0} className={`list-row${sel === f ? ' sel' : ''}`} onClick={() => setSel(f)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setSel(f); }}>
+                  <span className="name"><CadBadge cad={r['CAD']} /><span className="ellipsis">{f}</span>{f === top && <span className="tag accent">TOP</span>}<span className="tag">版{r['版']}</span></span>
+                  <span className="muted small">{r['品名']}</span>
+                </div>
+              );
+            })}
+          </div>
+          <div className="form-grid">
+            <div className="field"><span className="small">取り出し方</span>
+              <div className="seg" role="radiogroup" aria-label="取り出し方">
+                {(['チェックアウト', '参照取出'] as const).map((m) => <button key={m} type="button" role="radio" aria-checked={mode === m} disabled={m === 'チェックアウト' && !edit} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>{m === 'チェックアウト' ? 'チェックアウト（編集する）' : '参照取出（見るだけ）'}</button>)}
+              </div>
+            </div>
+            <div className="field"><span className="small">PCに同じファイルがあるとき</span>
+              <div className="seg" role="radiogroup" aria-label="上書き">
+                {[false, true].map((o) => <button key={String(o)} type="button" role="radio" aria-checked={overwrite === o} className={overwrite === o ? 'on' : ''} onClick={() => setOverwrite(o)}>{o ? '上書きする' : '上書きしない'}</button>)}
+              </div>
+            </div>
+          </div>
+          {plan && (
+            <div className="kv">
+              <span>取り出すファイル</span><b className="mono">{plan.total} 件</b>
+              <span>うち共通部品（参照取出）</span><span className="mono">{plan.common} 件</span>
+              <span>PCにもうあるファイル</span><span className="mono">{plan.onPc} 件{plan.onPc > 0 ? (overwrite ? '（PLMの版で上書きします）' : '（そのまま残します。取出の記録だけ付けます）') : ''}</span>
+            </div>
+          )}
+        </div>
+        <div className="modal-foot">
+          <button type="button" className="btn" onClick={onCancel}>キャンセル</button>
+          <button type="button" className={`btn primary ${hl('pj-download')}`} disabled={!sel} onClick={() => onOk({ top: sel, mode, overwrite })}>ダウンロード</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function PickDialog({ data, setData, user, hl, toast, onCancel, onUpload }: { data: DemoData; setData: (d: DemoData) => void; user: string; hl: (t: string) => string; toast: (m: string) => void; onCancel: () => void; onUpload: (file: string) => void }) {
   const mine = sheet(data, 'ローカルPC').filter((r) => (!r['所有者'] || r['所有者'] === user) && Number(r['存在']) !== 0);
   const childSet = new Set(sheet(data, '構成').filter((r) => r['親ファイル']).map((r) => String(r['子ファイル'])));
   const asm = mine.filter((r) => r['区分'] === 'ASSY').sort((a, b) => Number(childSet.has(String(a['ファイル名']))) - Number(childSet.has(String(b['ファイル名']))));
   const [sel, setSel] = useState('');
   // 設計変更のデモは、FS-750 のTOPが登録済みで、まだ変えていないときだけ出す
-  const canRevise = !!cadOf(data, 'FS750_FRONT_SUSPENSION.CATProduct') && !isRevised(data) && mine.some((r) => r['ファイル名'] === 'FS750_FRONT_SUSPENSION.CATProduct');
+  const canRevise = !!cadOf(data, 'FS750_FRONT_SUSPENSION.CATProduct') && !isRevised(data) && mine.some((r) => r['ファイル名'] === 'FS750_FRONT_SUSPENSION.CATProduct') && checkedOutBy(data, 'FS750_FRONT_SUSPENSION.CATProduct', user);
   return (
     <div className="modal-back" role="dialog" aria-modal="true" aria-labelledby="pick-title">
       <div className="modal wide">
@@ -398,6 +487,9 @@ function PickDialog({ data, setData, user, hl, toast, onCancel, onUpload }: { da
               );
             })}
           </div>
+          {!canRevise && !isRevised(data) && !!cadOf(data, 'FS750_FRONT_SUSPENSION.CATProduct') && !checkedOutBy(data, 'FS750_FRONT_SUSPENSION.CATProduct', user) && (
+            <p className="muted small">CADを直すときは、先に「CADデータをダウンロード」でTOPアセンブリをチェックアウトします。</p>
+          )}
           {canRevise && (
             <div className="revise-box">
               <span className="small grow">デモ用：CADで設計を変えたことにします（フェンダ補強プレートを追加、マッドガードを削除、ボルトの員数 4→6、フロントフェンダの材質 ABS→PP）。</span>

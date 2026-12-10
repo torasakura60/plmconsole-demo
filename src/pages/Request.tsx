@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { EDIT_FILE } from '../guide';
 import { requestApproval, routeNames, routeSteps, sheet, userName } from '../store';
 import { PageProps } from './types';
-import { CadBadge, StatusPill } from './Work';
 
-export default function Request({ data, setData, me, hl, toast }: PageProps) {
+/** データ（自分が登録した「登録済」のCAD）を選んで承認を申請するフォーム。「承認」画面の「承認申請」タブに出す */
+export function RequestForm({ data, setData, me, hl, toast }: PageProps) {
   const candidates = sheet(data, 'CADデータ').filter((r) => r['状態'] === '登録済' && r['登録者'] === me.userId);
   const preferred = candidates.find((r) => r['ファイル名'] === EDIT_FILE) ?? candidates[0];
   const [file, setFile] = useState(String(preferred?.['ファイル名'] ?? ''));
@@ -16,7 +16,6 @@ export default function Request({ data, setData, me, hl, toast }: PageProps) {
   const inRoute = new Set(steps.flatMap((s) => s.approvers));
   const flagged = sheet(data, 'ユーザ').filter((u) => Number(u['承認者フラグ']) === 1 && Number(u['有効']) !== 0 && !inRoute.has(String(u['ユーザID'])) && !extra.includes(String(u['ユーザID'])) && u['ユーザID'] !== me.userId);
   const others = sheet(data, 'ユーザ').filter((u) => Number(u['承認者フラグ']) !== 1 && u['ユーザID'] !== me.userId);
-  const mine = sheet(data, '承認依頼').filter((r) => r['依頼者'] === me.userId);
   const effective = candidates.some((r) => r['ファイル名'] === file) ? file : String(candidates[0]?.['ファイル名'] ?? '');
   const valid = !!effective;
 
@@ -27,9 +26,8 @@ export default function Request({ data, setData, me, hl, toast }: PageProps) {
   };
 
   return (
-    <div className="page">
-      <div className="page-title"><h1>承認依頼</h1><span className="muted">ルートを選ぶと、WFマネージャーで設定された承認者が自動で入ります</span></div>
-      <section className="panel form-panel">
+    <div className="form-panel apply-form">
+        <div className="panel-head"><b>データを選んで申請する</b><span className="muted small">ルートを選ぶと、WFマネージャーで設定された承認者が自動で入ります</span></div>
         <div className="field">
           <label htmlFor="rq-file">依頼するデータ（自分が登録した「登録済」のデータ）</label>
           <select id="rq-file" className="input" value={effective} onChange={(e) => setFile(e.target.value)}>
@@ -72,31 +70,8 @@ export default function Request({ data, setData, me, hl, toast }: PageProps) {
           <textarea id="rq-cm" className="input" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} />
         </div>
         <div className="row end">
-          <button type="button" className={`btn primary ${valid ? hl('request') : ''}`} disabled={!valid || !route} onClick={submit}>承認を依頼</button>
+          <button type="button" className={`btn primary ${valid ? hl('request') : ''}`} disabled={!valid || !route} onClick={submit}>申請する</button>
         </div>
-      </section>
-
-      <section className="panel">
-        <div className="panel-head"><b>自分の依頼</b><span className="muted small">承認者のシナリオに切り替えると、この依頼が承認待ちに届いています</span></div>
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th>依頼ID</th><th>ファイル名</th><th>版</th><th>ルート</th><th>状態</th><th>依頼日時</th></tr></thead>
-            <tbody>
-              {mine.length === 0 && <tr><td colSpan={6} className="muted empty">まだ依頼はありません。</td></tr>}
-              {mine.map((r) => {
-                const c = sheet(data, 'CADデータ').find((x) => x['ファイル名'] === r['ファイル名']);
-                return (
-                  <tr key={String(r['依頼ID'])}>
-                    <td className="mono">{r['依頼ID']}</td>
-                    <td><span className="name"><CadBadge cad={c?.['CAD']} /><span className="ellipsis">{r['ファイル名']}</span></span></td>
-                    <td className="mono">{r['版']}</td><td>{r['ルート']}</td><td><StatusPill s={r['状態']} /></td><td className="mono">{r['依頼日時']}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </section>
     </div>
   );
 }
