@@ -13,9 +13,9 @@ import {
 import { PageProps } from './types';
 import { ProjectDocs, ProjectTrials } from './ProjectInfo';
 import { CadBadge, StatusPill } from './Work';
-import { CardBoard, ProjectBoard } from './Kanban';
+import { CardBoard, ProjectBoard, tileHl } from './Kanban';
 import CopyCreate from './CopyCreate';
-import { markDesignChange } from '../kanban';
+import { cardsOf, markDesignChange } from '../kanban';
 
 export const UPLOAD_SECONDS = 3;
 /** 試作・試験情報タブの中で光る手順 */
@@ -109,7 +109,7 @@ function NewDialog({ data, setData, me, hl, toast, onClose, toCopy }: PageProps 
         <div className="modal-body">
           <div className="how-create" role="radiogroup" aria-label="作り方">
             <button type="button" role="radio" aria-checked="true" className="on"><b>全く新しく作る</b><span className="muted small">CADデータはあとでローカルPCからアップロードします</span></button>
-            <button type="button" role="radio" aria-checked="false" onClick={toCopy}><b>既存プロジェクトから作る</b><span className="muted small">似たプロジェクトを探して、出図版のCADを新しい品番でコピーします</span></button>
+            <button type="button" role="radio" aria-checked="false" className={hl('pj-new')} onClick={toCopy}><b>既存プロジェクトから作る</b><span className="muted small">似たプロジェクトを探して、出図版のCADを新しい品番でコピーします</span></button>
           </div>
           <p className="muted small">作ったあなたがこのプロジェクトの管理者になります。メンバーには「参照」か「編集」を付けます。</p>
           <div className="form-grid">
@@ -154,7 +154,7 @@ function NewDialog({ data, setData, me, hl, toast, onClose, toCopy }: PageProps 
         </div>
         <div className="modal-foot">
           <button type="button" className="btn" onClick={() => onClose()}>キャンセル</button>
-          <button type="button" className={`btn primary ${hl('pj-new')}`} disabled={!ok || busy} onClick={() => {
+          <button type="button" className="btn primary" disabled={!ok || busy} onClick={() => {
             // 2秒の処理中画面のあとで作る（スケジュール・フォルダ・note・スクラップの置き場を用意している体）
             setBusy(true);
             window.setTimeout(() => {
@@ -233,7 +233,7 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
       </div>
       <section className="panel">
         <div className="tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={tab === 'kanban'} className={tab === 'kanban' ? 'on' : ''} onClick={() => setTab('kanban')}>カンバン<span className="count">{sheet(data, 'カンバン').filter((c) => c['プロジェクトID'] === id).length}</span></button>
+          <button type="button" role="tab" aria-selected={tab === 'kanban'} className={tab === 'kanban' ? 'on' : hl('kb-add') || cardsOf(data, id).map((c) => tileHl(hl, c)).find(Boolean) || ''} onClick={() => setTab('kanban')}>カンバン<span className="count">{sheet(data, 'カンバン').filter((c) => c['プロジェクトID'] === id).length}</span></button>
           <button type="button" role="tab" aria-selected={tab === 'cad'} className={tab === 'cad' ? 'on' : hl('pj-upload') || hl('pj-revise')} onClick={() => setTab('cad')}>CADデータ<span className="count">{cads.length}</span></button>
           <button type="button" role="tab" aria-selected={tab === 'ebom'} className={`${tab === 'ebom' ? 'on' : ''} ${tab !== 'ebom' ? hl('pj-ebom') || hl('pj-diff') : ''}`} onClick={() => { setTab('ebom'); if (top) mark('pj-ebom'); }}>EBOM</button>
           <button type="button" role="tab" aria-selected={tab === 'docs'} className={tab === 'docs' ? 'on' : ''} onClick={() => setTab('docs')}>ドキュメント</button>

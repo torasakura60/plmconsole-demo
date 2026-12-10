@@ -4,7 +4,7 @@ import { Fragment, useState } from 'react';
 import { DemoData, Row } from '../data';
 import { canDrag, cardOf, DEMO_TODAY, Lane, moveCard } from '../kanban';
 import {
-  approveOrder, approveProto, approveTest, bookingsOf, bookMachine, createTestCard, finishTest, machineFits, machinesOf, overlaps, protoOf, sampleData, sendBackCard, submitOrder, submitProto, TEST_KINDS, testOf,
+  approveOrder, approveProto, approveTest, bookingsOf, bookMachine, createProtoCard, createTestCard, finishTest, machineFits, machinesOf, overlaps, protoOf, sampleData, sendBackCard, submitOrder, submitProto, TEST_KINDS, testOf,
 } from '../flow';
 import { sheet } from '../store';
 import { PageProps } from './types';
@@ -65,6 +65,8 @@ export function useCardFlow(props: PageProps) {
   };
 
   const newTest = (protoId: string) => setDlg({ kind: 'test', id: protoId });
+  /** 設計カードから試作依頼書を書く（試作手配のカードを作って、そのまま依頼書を開く） */
+  const newProto = (designId: string) => { const r = createProtoCard(data, designId, u); if (!r.id) return; setData(r.data); setDlg({ kind: 'proto', id: r.id }); };
 
   const close = () => setDlg(null);
   const ui = !dlg ? null
@@ -83,7 +85,7 @@ export function useCardFlow(props: PageProps) {
         </div>
       </div>
     );
-  return { begin, approve, back, newTest, ui };
+  return { begin, approve, back, newTest, newProto, ui };
 }
 export type CardFlow = ReturnType<typeof useCardFlow>;
 

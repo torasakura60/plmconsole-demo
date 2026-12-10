@@ -82,7 +82,7 @@ export default function Inbox(props: PageProps) {
                 const cid = String(c['カードID']);
                 return (
                   <li key={cid}>
-                    <button type="button" className={`req-item${selCard === cid ? ' sel' : ''}`} onClick={() => { setSelCard(cid); setSel(''); }}>
+                    <button type="button" className={`req-item${selCard === cid ? ' sel' : ' ' + hl(`card:${cid}`)}`} onClick={() => { setSelCard(cid); setSel(''); }}>
                       <span className="req-top"><span className={`lane-tag lane-${c['レーン']}`}>{c['レーン']}</span><span className="small">{moveOf(c['レーン'] as Lane, String(c['列']))?.wf}</span></span>
                       <span className="name"><span className="ellipsis">{c['タイトル']}</span></span>
                       <span className="muted small">{userName(data, String(c['担当者']))}・{String(sheet(data, 'プロジェクト').find((p) => p['プロジェクトID'] === c['プロジェクトID'])?.['プロジェクト名'] ?? '')}</span>

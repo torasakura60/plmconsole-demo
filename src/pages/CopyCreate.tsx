@@ -16,8 +16,10 @@ const CREATE_SECONDS = 2;
 const toggle = (list: string[], x: string) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
 const join = (v: unknown) => String(v ?? '').split('|').filter(Boolean).join('・') || '—';
 
+/** 手順ガイドがコピー元に勧めるプロジェクト（機種） */
+const GUIDE_SRC = 'FS-800R';
 export default function CopyCreate(props: PageProps & { onClose: (id?: string) => void; onBack: () => void }) {
-  const { data, setData, me, toast, onClose, onBack } = props;
+  const { data, setData, me, toast, onClose, onBack, hl } = props;
   const [step, setStep] = useState<Step>('search');
   const [q, setQ] = useState<Query>(() => emptyQuery());
   const [specOpen, setSpecOpen] = useState(true);
@@ -131,7 +133,7 @@ export default function CopyCreate(props: PageProps & { onClose: (id?: string) =
                           <td>{join(p['向け先'])}</td><td className="small">{p['メーカー'] || '—'}</td><td>{p['開発区分'] || '—'}</td>
                           <td>{ok ? <span className="status st-承認済">版{p['出図版']}</span> : <span className="muted small" title={String(p['備考'] || 'まだ出図していません')}>なし</span>}</td>
                           {LIST_SPECS.filter((s) => items.some((it) => it.項目 === s)).map((s) => <td key={s} className="small">{specText(items.find((it) => it.項目 === s)!, sv[s])}</td>)}
-                          <td><button type="button" className="btn sm" disabled={!ok} title={ok ? undefined : String(p['備考'] || '出図版がないプロジェクトはコピー元にできません')} onClick={() => choose(id)}>コピー元にする</button></td>
+                          <td><button type="button" className={`btn sm ${p['機種'] === GUIDE_SRC ? hl('pj-new') : ''}`} disabled={!ok} title={ok ? undefined : String(p['備考'] || '出図版がないプロジェクトはコピー元にできません')} onClick={() => choose(id)}>コピー元にする</button></td>
                         </tr>
                       );
                     })}
@@ -160,7 +162,7 @@ export default function CopyCreate(props: PageProps & { onClose: (id?: string) =
                     const vals = cmp.map((id) => specText(it, specOf(data, id)[it.項目]));
                     return <tr key={it.項目} className={new Set(vals).size > 1 ? 'diff' : ''}><th>{it.項目}</th>{vals.map((v, i) => <td key={i} className="mono small">{v}</td>)}</tr>;
                   })}
-                  <tr><th /> {cmp.map((id) => { const ok = hasReleased(pjOf(id)!); return <td key={id}><button type="button" className="btn sm primary" disabled={!ok} title={ok ? undefined : '出図版がないためコピー元にできません'} onClick={() => choose(id)}>コピー元にする</button></td>; })}</tr>
+                  <tr><th /> {cmp.map((id) => { const ok = hasReleased(pjOf(id)!); return <td key={id}><button type="button" className={`btn sm primary ${pjOf(id)?.['機種'] === GUIDE_SRC ? hl('pj-new') : ''}`} disabled={!ok} title={ok ? undefined : '出図版がないためコピー元にできません'} onClick={() => choose(id)}>コピー元にする</button></td>; })}</tr>
                 </tbody>
               </table>
             </div>
@@ -246,8 +248,8 @@ export default function CopyCreate(props: PageProps & { onClose: (id?: string) =
           <span className="grow" />
           {step === 'search' && <button type="button" className="btn" onClick={onBack}>← 作り方を選び直す</button>}
           {step === 'compare' && <button type="button" className="btn" onClick={() => setStep('search')}>← 検索に戻る</button>}
-          {step === 'notes' && <><button type="button" className="btn" onClick={() => setStep('search')}>← コピー元を選び直す</button><button type="button" className="btn primary" onClick={() => setStep('form')}>次へ</button></>}
-          {step === 'form' && <><button type="button" className="btn" onClick={() => setStep('notes')}>← 戻る</button><button type="button" className="btn primary" disabled={!formOk || busy} onClick={create}>コピーして作成</button></>}
+          {step === 'notes' && <><button type="button" className="btn" onClick={() => setStep('search')}>← コピー元を選び直す</button><button type="button" className={`btn primary ${hl('pj-new')}`} onClick={() => setStep('form')}>次へ</button></>}
+          {step === 'form' && <><button type="button" className="btn" onClick={() => setStep('notes')}>← 戻る</button><button type="button" className={`btn primary ${hl('pj-new')}`} disabled={!formOk || busy} onClick={create}>コピーして作成</button></>}
         </div>
       </div>
       {busy && f && src && (

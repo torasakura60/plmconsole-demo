@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { currentStep, flowProjectId } from './guide';
+import { currentStep, flowProjectId, GUIDES } from './guide';
 import { openProjectLater } from './nav';
 import { CadMaster, Retention, Users, Wf } from './pages/Admin';
 import Common from './pages/Common';
@@ -84,7 +84,7 @@ function Home(p: {
                 </div>
               )}
               <div className="card-foot">
-                <span className="mono muted">{s.steps.length ? `${s.steps.length}ステップ・約${s.minutes}分` : '手順ガイドなし'}</span>
+                <span className="mono muted">{s.steps.length ? `${GUIDES[s.id].length}手順・約${s.minutes}分` : '手順ガイドなし'}</span>
                 <button type="button" className="btn primary" disabled={!p.data} onClick={() => p.onStart(s.id, s.steps.length ? s.start : freeAs)}>{s.title}を始める</button>
               </div>
             </article>
@@ -115,11 +115,17 @@ function Shell(p: { scenario: ScenarioDef; startPersona: PersonaId; data: DemoDa
   const toast = (m: string) => { setMsg(m); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setMsg(''), 3500); };
   const hl = (t: string) => (mine && guide.page === current.id && guide.target === t ? 'guide-hl' : '');
   const props: PageProps = { data: p.data, setData: p.setData, me: s, hl, toast, go: setPage, mark };
+  /** 手順ガイドの画面がプロジェクトなら、流れのプロジェクトを手順のタブで開く */
+  const openGuideProject = (pg: string) => {
+    const id = flowProjectId(p.data);
+    if (id && (pg === 'projects' || pg === 'project')) openProjectLater(id, pg === 'projects' ? guide.tab : '');
+  };
   /** ユーザーを切り替える。いまの手順がそのユーザーのものなら、その画面を開く */
   const switchTo = (next: PersonaId) => {
     const np = personaOf(next);
     setPid(next);
     const want = guide.step && guide.step.who === next ? guide.page : page;
+    if (guide.step && guide.step.who === next) openGuideProject(want);
     setPage(canOpen(np, want) ? want : 'portal');
     toast(`${np.person}（${np.title}）に切り替えました`);
   };
@@ -177,7 +183,7 @@ function Shell(p: { scenario: ScenarioDef; startPersona: PersonaId; data: DemoDa
             : current.id === 'booking' ? <Booking {...props} />
             : <Placeholder title={current.label} stage={current.stage} />}
         </main>
-        {guide.steps.length > 0 && <Guide guide={guide} page={current.id} persona={pid} go={(pg) => { if (pg === 'project') openProjectLater(flowProjectId(p.data)); setPage(pg); }} switchTo={switchTo} />}
+        {guide.steps.length > 0 && <Guide guide={guide} page={current.id} persona={pid} go={(pg) => { openGuideProject(pg); setPage(pg); }} switchTo={switchTo} />}
       </div>
       {msg && <div className="toast" role="status">{msg}</div>}
     </div>
@@ -204,19 +210,19 @@ function Guide({ guide, page, persona, go, switchTo }: { guide: ReturnType<typeo
       <aside className="guide folded" aria-label="操作ガイド（たたんだ状態）">
         {fold}
         <button type="button" className="guide-vert" onClick={() => setFolded(false)}>操作ガイド</button>
-        <span className={`num${reached ? ' ok' : ''}`} title={reached ? 'ここまで完了' : `手順 ${guide.index + 1} / ${total}`}>{reached ? '✓' : guide.index + 1}</span>
+        <span className={`num${reached ? ' ok' : ''}`} title={reached ? '完了' : `手順 ${guide.index + 1} / ${total}`}>{reached ? '✓' : guide.index + 1}</span>
         <span className="mono muted small">/{total}</span>
       </aside>
     );
   }
   return (
     <aside className="guide" aria-label="操作ガイド">
-      <div className="guide-head"><span className="eyebrow">操作ガイド</span><span className="grow" /><span className="mono muted">{reached ? `${guide.built}まで完了` : `${guide.index + 1} / ${total}`}</span>{fold}</div>
-      <div className="bar"><div style={{ width: `${(guide.index / total) * 100}%` }} /></div>
+      <div className="guide-head"><span className="eyebrow">操作ガイド</span><span className="grow" /><span className="mono muted">{reached ? '完了' : `${guide.index + 1} / ${total}`}</span>{fold}</div>
+      <div className="bar"><div style={{ width: `${(Math.min(guide.index, guide.built) / guide.built) * 100}%` }} /></div>
       {reached && (
         <div className="guide-done">
-          <b>手順{guide.built}まで完了しました</b>
-          <span>手順{guide.built + 1}「{guide.steps[guide.built]?.title}」から先は、まだ作っている途中です（次のパートで追加します）。今は手順{guide.built + 1}へ進めないので、上のバーでユーザーを切り替えて、ここまでの画面を自由に触ってください。</span>
+          <b>おつかれさまでした。出図まで1サイクル完了です</b>
+          <span>ここからはフリー操作です。上のバーでユーザーを切り替えて、ポータル・スケジュール・BOMエディター・note・試験機の予約状況など、好きな画面を自由に触ってください。最初からやり直すときは右上の「リセット」を押します。</span>
         </div>
       )}
       <ol className="guide-steps">
@@ -224,7 +230,7 @@ function Guide({ guide, page, persona, go, switchTo }: { guide: ReturnType<typeo
           const who = personaOf(st.who);
           const tag = <span className={`who-tag who-${st.who}`}>{who.title}</span>;
           if (i < guide.index) return <li key={st.title} className="done"><span className="num">✓</span><span>{st.title}</span></li>;
-          if (i === guide.index && !st.later) {
+          if (i === guide.index && !st.end) {
             return (
               <li key={st.title} className="now">
                 <span className="num">{i + 1}</span>
@@ -243,11 +249,8 @@ function Guide({ guide, page, persona, go, switchTo }: { guide: ReturnType<typeo
               </li>
             );
           }
-          if (st.later && i === guide.built) {
-            // 作っていない手順の先頭：ここで止まることがわかるように区切る
-            return <li key={st.title} className="later later-first"><span className="num">{i + 1}</span><span>{st.title} {tag}<span className="tag warn">準備中</span><span className="muted small">ここから先は次のパートで作ります</span></span></li>;
-          }
-          return <li key={st.title} className={st.later ? 'later' : ''}><span className="num">{i + 1}</span><span>{st.title} {tag}{st.later ? <span className="tag warn">準備中</span> : null}</span></li>;
+          if (st.end) return <li key={st.title} className={reached ? 'done' : ''}><span className="num">{reached ? '✓' : i + 1}</span><span>{st.title}<span className="muted small">（だれでも）</span></span></li>;
+          return <li key={st.title}><span className="num">{i + 1}</span><span>{st.title} {tag}</span></li>;
         })}
       </ol>
     </aside>

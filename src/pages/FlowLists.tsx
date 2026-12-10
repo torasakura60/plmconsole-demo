@@ -57,7 +57,7 @@ export function ProtoList(props: PageProps) {
                 const id = String(c['カードID']);
                 const r: Row = protoOf(data, id) ?? {};
                 return (
-                  <tr key={id} className={`clickable${sel === id ? ' sel' : ''}`} onClick={() => setSel(id)}>
+                  <tr key={id} className={`clickable${sel === id ? ' sel' : ' ' + props.hl(`card:${id}`)}`} onClick={() => setSel(id)}>
                     <td className="small">{projectName(data, c['プロジェクトID'])}</td><td><b>{r['品目'] || c['タイトル']}</b></td><td className="mono">{r['数量'] ?? '—'}</td>
                     <td><span className={`status-pill col-${c['列']}`}>{c['列']}</span></td><td className="mono small">{r['希望納期'] || '—'}</td><td className="small">{r['発注先'] || '—'}</td>
                     <td className="mono small">{r['見積金額'] ? `${Number(r['見積金額']).toLocaleString()}円` : '—'}</td><td className="mono small">{r['納品日'] || '—'}</td>
@@ -91,7 +91,7 @@ export function TestList(props: PageProps) {
                 const id = String(c['カードID']);
                 const t: Row = testOf(data, id) ?? {};
                 return (
-                  <tr key={id} className={`clickable${sel === id ? ' sel' : ''}`} onClick={() => setSel(id)}>
+                  <tr key={id} className={`clickable${sel === id ? ' sel' : ' ' + props.hl(`card:${id}`)}`} onClick={() => setSel(id)}>
                     <td className="small">{projectName(data, c['プロジェクトID'])}</td><td><b>{t['試験名'] || c['タイトル']}</b></td><td>{t['種類'] || '—'}</td>
                     <td><span className={`status-pill col-${c['列']}`}>{c['列']}</span></td><td className="mono small">{t['希望時期'] || '—'}</td><td>{t['号機'] || '—'}</td>
                     <td className="mono small">{t['実施日'] ? `${t['実施日']} 〜 ${t['終了日']}` : '—'}</td><td>{t['判定'] || '—'}</td><td className="small">{userName(data, String(t['依頼者'] || c['担当者']))}</td>

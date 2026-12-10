@@ -108,9 +108,12 @@ function CardTile({ data, card, me, dragging, onDragStart, onDragEnd, onOpen, sh
   );
 }
 
+/** 手順ガイドが指しているカードなら光らせる */
+export const tileHl = (hl: (t: string) => string, c: Row) => ['card', 'proto', 'pdf'].map((k) => hl(`${k}:${c['カードID']}`)).find(Boolean) ?? '';
+
 /** カードの中身。次へ進める・戻す、承認・差戻し（承認の画面はパート④で承認待ちにつなぐ） */
 export function CardPanel(props: PageProps & { flow: CardFlow; id: string; onClose: () => void; onOpenCard: (id: string) => void; openProject?: boolean }) {
-  const { data, setData, me, toast, id, onClose, onOpenCard, go, openProject, flow } = props;
+  const { data, setData, me, toast, id, onClose, onOpenCard, go, openProject, flow, hl, mark } = props;
   const [tab, setTab] = useState<'info' | 'test'>('info');
   const [pdf, setPdf] = useState<ReportTemplate | ''>('');
   const c = cardOf(data, id);
@@ -144,7 +147,7 @@ export function CardPanel(props: PageProps & { flow: CardFlow; id: string; onClo
       {isTest && (
         <div className="tabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === 'info'} className={tab === 'info' ? 'on' : ''} onClick={() => setTab('info')}>依頼書</button>
-          <button type="button" role="tab" aria-selected={tab === 'test'} className={tab === 'test' ? 'on' : ''} onClick={() => setTab('test')}>試験<span className="count">{files.length}</span></button>
+          <button type="button" role="tab" aria-selected={tab === 'test'} className={tab === 'test' ? 'on' : hl(`pdf:${id}`)} onClick={() => setTab('test')}>試験<span className="count">{files.length}</span></button>
         </div>
       )}
       {(!isTest || tab === 'info') && (
@@ -191,7 +194,7 @@ export function CardPanel(props: PageProps & { flow: CardFlow; id: string; onClo
           {files.length === 0 && <p className="muted small">試験が終わると、試験部がデータと画像をここに入れます。</p>}
           {canPdf && rep && (
             <div className="kb-sec"><b className="small">PDFを出力（テンプレートを選ぶ）</b>
-              <div className="chips">{REPORT_TEMPLATES.map((t) => <button key={t.id} type="button" className="chip-btn" title={t.note} onClick={() => setPdf(t.id)}>📕 {t.name}</button>)}</div>
+              <div className="chips">{REPORT_TEMPLATES.map((t) => <button key={t.id} type="button" className={`chip-btn ${hl(`pdf:${id}`)}`} title={t.note} onClick={() => { setPdf(t.id); mark('pdf-open'); }}>📕 {t.name}</button>)}</div>
             </div>
           )}
         </div>
@@ -199,13 +202,14 @@ export function CardPanel(props: PageProps & { flow: CardFlow; id: string; onClo
       <div className="kb-actions">
         {approver && next && (
           <>
-            <button type="button" className="btn sm primary" onClick={() => flow.approve(c)}>承認する</button>
+            <button type="button" className={`btn sm primary ${hl(`card:${id}`)}`} onClick={() => flow.approve(c)}>承認する</button>
             {prev && <button type="button" className="btn sm" onClick={() => flow.back(c)}>差し戻す</button>}
           </>
         )}
-        {fwd.ok && next && <button type="button" className="btn sm primary" onClick={() => flow.begin(c, next)}>{fwdLabel}</button>}
+        {fwd.ok && next && <button type="button" className={`btn sm primary ${hl(`card:${id}`)}`} onClick={() => flow.begin(c, next)}>{fwdLabel}</button>}
+        {lane === '設計' && ['設計中', 'DR待ち', '指摘対応'].includes(col) && roles.includes('designer') && <button type="button" className={`btn sm ${hl(`proto:${id}`)}`} onClick={() => flow.newProto(id)}>＋ 試作依頼書を書く</button>}
         {back.ok && prev && <button type="button" className="btn sm ghost" onClick={() => flow.begin(c, prev)}>「{prev}」へ戻す</button>}
-        {lane === '試作手配' && col === '納品確認済' && roles.includes('designer') && <button type="button" className="btn sm" onClick={() => flow.newTest(id)}>＋ 試験依頼書を書く</button>}
+        {lane === '試作手配' && col === '納品確認済' && roles.includes('designer') && <button type="button" className={`btn sm ${hl(`card:${id}`)}`} onClick={() => flow.newTest(id)}>＋ 試験依頼書を書く</button>}
         {lane === '試験' && roles.includes('tester') && <button type="button" className="btn sm ghost" onClick={() => go('booking')}>試験機の予約状況</button>}
         {!approver && !fwd.ok && next && <span className="muted small">{fwd.why ?? `${turn ? ROLE_LABEL[turn] : ''}が動かします`}</span>}
       </div>
@@ -265,12 +269,12 @@ export function CardBoard(props: PageProps & { pid: string }) {
           <span className="muted small">プロジェクトのステータス：自動なら「{autoStatus(data, pid)}」・いまは「{p?.['現在のステータス'] || '準備中'}」</span>
           <span className="grow" />
           {roles.length === 0 && <span className="muted small">このプロジェクトは見るだけです</span>}
-          {roles.includes('designer') && <button type="button" className="btn sm primary" onClick={() => setAdding(true)}>＋ 設計カード</button>}
+          {roles.includes('designer') && <button type="button" className={`btn sm primary ${props.hl('kb-add')}`} onClick={() => setAdding(true)}>＋ 設計カード</button>}
         </div>
         {LANES.map((l) => (
           <section key={l} className={`kb-lane lane-${l}`} aria-label={`${l}のレーン`}>
             <h3 className="kb-lane-title"><span className={`lane-tag lane-${l}`}>{l}</span><span className="muted small">{all.filter((c) => c['レーン'] === l).length}枚</span></h3>
-            <LaneBoard data={data} me={me.userId} lane={l} cards={shown.filter((c) => c['レーン'] === l)} drag={drag} setDrag={setDrag} onDrop={drop} onOpen={setSel} />
+            <LaneBoard data={data} me={me.userId} lane={l} cards={shown.filter((c) => c['レーン'] === l)} drag={drag} setDrag={setDrag} onDrop={drop} onOpen={setSel} hl={(c) => tileHl(props.hl, c)} />
           </section>
         ))}
         <p className="muted small">🔒 の列は承認で進みます（ドラッグでは進めません）。承認されると自動で次の列へ、差し戻されると前の列へ戻ります。</p>
@@ -344,7 +348,7 @@ export function MyWork(props: PageProps) {
           {lanes.map((l) => (
             <section key={l} className={`kb-lane lane-${l}`} aria-label={`${l}のレーン`}>
               <h3 className="kb-lane-title"><span className={`lane-tag lane-${l}`}>{l}</span></h3>
-              <LaneBoard data={data} me={me.userId} lane={l} cards={cards.filter((c) => c['レーン'] === l)} drag={drag} setDrag={setDrag} onDrop={drop} onOpen={setSel} showProject />
+              <LaneBoard data={data} me={me.userId} lane={l} cards={cards.filter((c) => c['レーン'] === l)} drag={drag} setDrag={setDrag} onDrop={drop} onOpen={setSel} showProject hl={(c) => tileHl(props.hl, c)} />
             </section>
           ))}
         </div>

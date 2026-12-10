@@ -27,6 +27,18 @@ export function submitProto(src: DemoData, id: string, f: Row, user: string) {
   return move(d, id, '設計責任者承認', user);
 }
 
+/** 設計カードから試作依頼書を書き始める：つながった試作手配のカードを「依頼書作成」に作る */
+export function createProtoCard(src: DemoData, designId: string, user: string) {
+  const d = clone(src);
+  const c = cardOf(d, designId);
+  if (!c) return { data: src, id: '' };
+  const max = Math.max(0, ...sheet(d, 'カンバン').map((x) => Number(String(x['カードID']).replace(/\D/g, '')) || 0));
+  const id = `K-${String(max + 1).padStart(4, '0')}`;
+  d['カンバン'] = [...sheet(d, 'カンバン'), { カードID: id, プロジェクトID: c['プロジェクトID'], レーン: '試作手配', 列: '依頼書作成', タイトル: `${c['タイトル']} 試作`, 担当者: user, 対象CAD: c['対象CAD'], 版: c['版'], 予定日: '', 設計変更あり: 0, 作成者: user, 作成日時: now(), 更新日時: now() }];
+  d['カード連携'] = [...sheet(d, 'カード連携'), { 元カードID: designId, 先カードID: id }];
+  return { data: d, id };
+}
+
 /** 依頼書WFの承認：対象CADをSTEPに変換して、ドキュメントの「試作・試験」に置く（見本）。カードは「見積」へ */
 export function approveProto(src: DemoData, id: string, user: string) {
   const d = clone(src);
