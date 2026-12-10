@@ -22,7 +22,8 @@ export default function Project({ data, setData, me, toast, go, hl }: PageProps)
   const [error, setError] = useState('');
   // 既定は「すべてのスケジュール」（見るだけ）。プロジェクトを選ぶと、そのプロジェクトの日程を直せる
   const [onlyMine, setOnlyMine] = useState(false);
-  const projects = visibleProjects(data, me.userId).filter((p) => !onlyMine || isMyProject(data, String(p['プロジェクトID']), me.userId));
+  // 選べるのは進行中のプロジェクト。「すべてのスケジュール」もこの同じプロジェクトを並べる
+  const projects = visibleProjects(data, me.userId).filter((p) => p['状態'] !== '完了' && (!onlyMine || isMyProject(data, String(p['プロジェクトID']), me.userId)));
   const [pid, setPid] = useState(() => { const p = peekPendingProject(); clearPendingProject(); return p || ALL; });
   const listRef = useRef(projects);
   listRef.current = projects;
@@ -43,9 +44,8 @@ export default function Project({ data, setData, me, toast, go, hl }: PageProps)
   // すべてのスケジュール：プロジェクトごとに見出しを付けてつなげる。IDが重ならないよう頭にプロジェクトIDを付ける
   const allSheets = (d: typeof data) => {
     const rows: Row[] = [];
-    // 日程のあるプロジェクトだけ。プロジェクトの見出しがないときは足す
-    const withRows = listRef.current.filter((p) => scheduleRows(d, String(p['プロジェクトID'])).length > 0);
-    for (const p of withRows) {
+    // 選べるプロジェクトをすべて並べる（日程がまだないものは見出しだけ）。プロジェクトの見出しがないときは足す
+    for (const p of listRef.current) {
       const id = String(p['プロジェクトID']);
       const pre = (v: unknown) => (v ? `${id}:${v}` : '');
       const own = strip(scheduleRows(d, id));
@@ -119,6 +119,7 @@ export default function Project({ data, setData, me, toast, go, hl }: PageProps)
         </span>
       </div>
       {pid !== ALL && !pj && <p className="muted">参加しているプロジェクトがありません。</p>}
+      {pid === ALL && projects.length === 0 && <p className="muted">表示するプロジェクトがありません。「自分のプロジェクトだけ」を外すと、参照しているプロジェクトも出ます。</p>}
       {error && <p className="error" role="alert">スケジュールの読み込みでエラー：{error}</p>}
       <div className="split project">
         <section className="panel board-panel" aria-label="スケジュールボード">
