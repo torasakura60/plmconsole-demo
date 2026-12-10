@@ -16,6 +16,7 @@ const P: Record<string, string> = {
   chevron: 'M15 6l-6 6 6 6',
   download: 'M12 4v11M7 10l5 5 5-5M4 20h16',
   reset: 'M4 4v6h6M4 10a8 8 0 1 1 2 6',
+  clip: 'M8 12l6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l7-7',
   pen: 'M3 21l3-1 11-11-2-2L4 18l-1 3zM14 6l2-2 4 4-2 2',
   gear: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1',
 };

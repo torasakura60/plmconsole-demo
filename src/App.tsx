@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { currentStep } from './guide';
 import { CadMaster, Retention, Users, Wf } from './pages/Admin';
 import Common from './pages/Common';
+import Portal from './pages/Portal';
+import Scrap from './pages/Scrap';
 import Projects, { ProjectMembers } from './pages/Projects';
 import Bom from './pages/Bom';
 import Inbox from './pages/Inbox';
@@ -157,7 +159,8 @@ function Shell(p: { scenario: Scenario; data: DemoData; setData: (d: DemoData) =
           ))}
         </nav>
         <main className="content">
-          {current.id === 'portal' ? <Portal scenario={s} data={p.data} />
+          {current.id === 'portal' ? <Portal {...props} />
+            : current.id === 'scrap' ? <Scrap {...props} />
             : current.id === 'work' ? <Work {...props} />
             : current.id === 'search' ? <Search {...props} />
             : current.id === 'request' ? <Request {...props} />
@@ -181,42 +184,6 @@ function Shell(p: { scenario: Scenario; data: DemoData; setData: (d: DemoData) =
   );
 }
 
-function Portal({ scenario, data }: { scenario: Scenario; data: DemoData }) {
-  const cad = data['CADデータ'] ?? [];
-  const reqs = (data['承認依頼'] ?? []).filter((r) => r['状態'] === '承認待ち');
-  const mine = scenario.id === 'user' ? cad.filter((c) => c['登録者'] === scenario.userId) : cad;
-  const tiles = [
-    { label: 'ローカルPCのファイル', value: (data['ローカルPC'] ?? []).length, unit: '件' },
-    { label: '登録済みのCADデータ', value: cad.length, unit: '件' },
-    { label: '承認待ちの依頼', value: reqs.length, unit: '件' },
-    { label: 'ユーザ', value: (data['ユーザ'] ?? []).length, unit: '人' },
-  ];
-  return (
-    <div className="page">
-      <h1>ポータル</h1>
-      <div className="tiles">
-        {tiles.map((t) => <div key={t.label} className="tile"><span className="muted small">{t.label}</span><b className="mono">{t.value}<small>{t.unit}</small></b></div>)}
-      </div>
-      <section className="panel">
-        <div className="panel-head"><b>{scenario.id === 'user' ? '自分が登録したデータ' : '最近更新されたデータ'}</b><span className="muted small">PLM_Demo.xlsx の「CADデータ」シートから表示</span></div>
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th>ファイル名</th><th>品名</th><th>CAD</th><th>版</th><th>状態</th></tr></thead>
-            <tbody>
-              {mine.map((c) => (
-                <tr key={String(c['ファイル名'])}>
-                  <td>{c['ファイル名']}</td><td>{c['品名']}</td><td>{c['CAD']}</td><td className="mono">{c['版']}</td>
-                  <td><span className={`status st-${c['状態']}`}>{c['状態']}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-    </div>
-  );
-}
-
 function Placeholder({ title, stage }: { title: string; stage: number }) {
   return (
     <div className="page">
@@ -235,19 +202,32 @@ const DONE_NOTE: Record<RoleId, string> = {
 
 function Guide({ scenario, guide, page, go }: { scenario: Scenario; guide: ReturnType<typeof currentStep>; page: string; go: (p: string) => void }) {
   const total = guide.steps.length;
+  // 細くたたんで、作業する画面を広く使えるようにする
+  const [folded, setFolded] = useState(false);
+  const finished = total > 0 && guide.index >= total;
+  const fold = <button type="button" className="icon-btn guide-fold" aria-expanded={!folded} aria-label={folded ? '操作ガイドを開く' : '操作ガイドをたたむ'} title={folded ? '操作ガイドを開く' : '操作ガイドをたたむ'} onClick={() => setFolded(!folded)}>{folded ? '«' : '»'}</button>;
+  if (folded) {
+    return (
+      <aside className="guide folded" aria-label="操作ガイド（たたんだ状態）">
+        {fold}
+        <button type="button" className="guide-vert" onClick={() => setFolded(false)}>操作ガイド</button>
+        {total > 0 && <span className={`num${finished ? ' ok' : ''}`} title={finished ? '完了' : `手順 ${guide.index + 1} / ${total}`}>{finished ? '✓' : guide.index + 1}</span>}
+        {total > 0 && <span className="mono muted small">/{total}</span>}
+      </aside>
+    );
+  }
   if (total === 0) {
     return (
       <aside className="guide" aria-label="操作ガイド">
-        <div className="guide-head"><span className="eyebrow">操作ガイド</span></div>
+        <div className="guide-head"><span className="eyebrow">操作ガイド</span>{fold}</div>
         <ol className="guide-steps">{scenario.steps.map((t, i) => <li key={t}><span className="num">{i + 1}</span><span>{t}</span></li>)}</ol>
         <p className="muted small">このシナリオの画面は、次の段階で作ります。</p>
       </aside>
     );
   }
-  const finished = guide.index >= total;
   return (
     <aside className="guide" aria-label="操作ガイド">
-      <div className="guide-head"><span className="eyebrow">操作ガイド</span><span className="mono muted">{Math.min(guide.index + (finished ? 0 : 1), total)} / {total}</span></div>
+      <div className="guide-head"><span className="eyebrow">操作ガイド</span><span className="grow" /><span className="mono muted">{Math.min(guide.index + (finished ? 0 : 1), total)} / {total}</span>{fold}</div>
       <div className="bar"><div style={{ width: `${(guide.index / total) * 100}%` }} /></div>
       <ol className="guide-steps">
         {guide.steps.map((st, i) => (

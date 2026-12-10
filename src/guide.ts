@@ -113,7 +113,7 @@ const designerSteps: GuideStep[] = [
   },
   {
     title: 'プロジェクト画面でEBOMを確認', page: 'projects', target: 'pj-ebom',
-    hint: '「EBOM」タブを開くと、アップロードした構成から作られたEBOMが見られます。▸ で下の階層を開けます。共通部品には印が付いています。',
+    hint: '「EBOM」タブを開くと、アップロードした構成から作られたEBOMが見られます。▸ で下の階層を開けます。品目を選ぶと、右側にCADから取り込んだマテリアル情報（材質・質量など）と3D形状が出ます。',
     done: (d, ui) => uploaded(d) && ui.has('pj-ebom'),
   },
 ];
