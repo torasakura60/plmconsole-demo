@@ -72,7 +72,7 @@ export const SCENARIOS: ScenarioDef[] = [
     lead: '似たプロジェクトをコピーして新しい機種 FS-750 を作り、設計・試作手配・試験の3つのカンバンを進めて出図まで1サイクル通して操作します。手順ごとに操作するユーザーを切り替えます。',
     steps: [
       { who: 'lead', text: '似たプロジェクトを探してコピーし、新しく作る' },
-      { who: 'designer', text: '設計カードを作って「設計中」へ。CADを直して再登録し、変化点Viewで比べる' },
+      { who: 'designer', text: '設計カードを作って「設計中」へ。CADを取り出して直し、再登録して変化点Viewで比べる' },
       { who: 'designer', text: '試作依頼書を書いて依頼書WFを申請 → 設計責任者が承認（STEPに変換）' },
       { who: 'buyer', text: '試作管理係が試作発注WFを申請 → 上長が承認 → 納品済' },
       { who: 'designer', text: '納品を確認して試験依頼書 → 設計責任者が承認' },

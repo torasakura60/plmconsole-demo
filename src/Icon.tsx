@@ -15,6 +15,7 @@ const P: Record<string, string> = {
   menu: 'M4 6h16M4 12h16M4 18h16',
   chevron: 'M15 6l-6 6 6 6',
   download: 'M12 4v11M7 10l5 5 5-5M4 20h16',
+  upload: 'M12 15V4M7 9l5-5 5 5M4 20h16',
   reset: 'M4 4v6h6M4 10a8 8 0 1 1 2 6',
   clip: 'M8 12l6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l7-7',
   pen: 'M3 21l3-1 11-11-2-2L4 18l-1 3zM14 6l2-2 4 4-2 2',

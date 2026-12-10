@@ -7,7 +7,7 @@ import { Icon } from '../Icon';
 import { openNoteLater, openProjectLater, openScrapLater, peekPendingProject, clearPendingProject, setReturnProject, takePendingTab } from '../nav';
 import { flowProjectId } from '../guide';
 import {
-  addRow, cadMaterial, cadOf, changedLocal, createProject, diffEbom, DiffRow, ebomAt, ebomVersions, isRevised, PROJECT_STATUSES, reuploadToProject, reviseDesign, setProjectStatus, templateBars, templateNames, isCommon, makerName, newNoteId, noteAccess, purchaseOf, Member, now, parseMembers, PERMS, Perm, projectOf, projectPerm, ProjectForm,
+  addRow, cadMaterial, cadOf, checkedOutBy, downloadAssembly, DownloadMode, downloadPlan, changedLocal, createProject, diffEbom, DiffRow, ebomAt, ebomVersions, isRevised, PROJECT_STATUSES, reuploadToProject, reviseDesign, setProjectStatus, templateBars, templateNames, isCommon, makerName, newNoteId, noteAccess, purchaseOf, Member, now, parseMembers, PERMS, Perm, projectOf, projectPerm, ProjectForm,
   setMembers, sheet, uploadPlan, FLOW_ROUTE, requestApproval, routeSteps, uploadToProject, UploadItem, userName, visibleProjects,
 } from '../store';
 import { PageProps } from './types';
@@ -40,7 +40,7 @@ export default function Projects(props: PageProps) {
 
   // 開発フローの手順がプロジェクトの中にあるときは、そのプロジェクトの行を光らせる
   const flowId = flowProjectId(data);
-  const rowHl = ['pj-upload', 'pj-ok', 'pj-revise', 'pj-ebom', 'pj-diff', 'pj-note', 'pj-request', ...TRIAL_TARGETS].map(hl).find(Boolean) ?? '';
+  const rowHl = ['pj-download', 'pj-upload', 'pj-ok', 'pj-revise', 'pj-ebom', 'pj-diff', 'pj-note', 'pj-request', ...TRIAL_TARGETS].map(hl).find(Boolean) ?? '';
   return (
     <div className="page">
       <div className="page-title">
@@ -195,6 +195,8 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
   const [picking, setPicking] = useState(false);
   const [loading, setLoading] = useState<string>('');
   const [confirm, setConfirm] = useState<string>('');
+  const [downloading, setDownloading] = useState(false);
+  const [dlBusy, setDlBusy] = useState<{ top: string; mode: DownloadMode; overwrite: boolean } | null>(null);
   const edit = canEdit(pj, me.userId);
   const cads = sheet(data, 'CADデータ').filter((c) => c['プロジェクト'] === id);
   const top = String(pj['TOPアセンブリ'] ?? '');
@@ -215,6 +217,17 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
     return () => window.clearTimeout(t);
   }, [loading]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    if (!dlBusy) return;
+    const t = window.setTimeout(() => {
+      const plan = downloadPlan(data, dlBusy.top, me.userId);
+      setData(downloadAssembly(data, dlBusy.top, dlBusy.mode, dlBusy.overwrite, me.userId));
+      setDlBusy(null);
+      toast(`${plan.total}件をローカルPC（C:\\Work\\${me.userId}）へ${dlBusy.mode === 'チェックアウト' ? 'チェックアウト' : '参照取出'}しました${!dlBusy.overwrite && plan.onPc ? `。PCにあった${plan.onPc}件は上書きしていません` : ''}`);
+    }, UPLOAD_SECONDS * 1000);
+    return () => window.clearTimeout(t);
+  }, [dlBusy]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <div className="page">
       <div className="page-title">
@@ -229,12 +242,13 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
         ) : <ProjectStatus s={pj['現在のステータス']} />}
         <span className="grow" />
         <button type="button" className="btn" onClick={() => { openProjectLater(id); go('project'); }}><Icon name="gantt" size={16} />スケジュール</button>
-        {edit && tab === 'cad' && <button type="button" className={`btn primary ${hl('pj-upload') || (picking ? '' : hl('pj-revise'))}`} onClick={() => setPicking(true)}><Icon name="download" size={16} />ローカルPCからアップロード</button>}
+        {tab === 'cad' && cads.length > 0 && <button type="button" className={`btn ${hl('pj-download')}`} onClick={() => setDownloading(true)}><Icon name="download" size={16} />CADデータをダウンロード</button>}
+        {edit && tab === 'cad' && <button type="button" className={`btn primary ${hl('pj-upload') || (picking ? '' : hl('pj-revise'))}`} onClick={() => setPicking(true)}><Icon name="upload" size={16} />ローカルPCからアップロード</button>}
       </div>
       <section className="panel">
         <div className="tabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === 'kanban'} className={tab === 'kanban' ? 'on' : hl('kb-add') || cardsOf(data, id).map((c) => tileHl(hl, c)).find(Boolean) || ''} onClick={() => setTab('kanban')}>カンバン<span className="count">{sheet(data, 'カンバン').filter((c) => c['プロジェクトID'] === id).length}</span></button>
-          <button type="button" role="tab" aria-selected={tab === 'cad'} className={tab === 'cad' ? 'on' : hl('pj-upload') || hl('pj-revise')} onClick={() => setTab('cad')}>CADデータ<span className="count">{cads.length}</span></button>
+          <button type="button" role="tab" aria-selected={tab === 'cad'} className={tab === 'cad' ? 'on' : hl('pj-download') || hl('pj-upload') || hl('pj-revise')} onClick={() => setTab('cad')}>CADデータ<span className="count">{cads.length}</span></button>
           <button type="button" role="tab" aria-selected={tab === 'ebom'} className={`${tab === 'ebom' ? 'on' : ''} ${tab !== 'ebom' ? hl('pj-ebom') || hl('pj-diff') : ''}`} onClick={() => { setTab('ebom'); if (top) mark('pj-ebom'); }}>EBOM</button>
           <button type="button" role="tab" aria-selected={tab === 'docs'} className={tab === 'docs' ? 'on' : ''} onClick={() => setTab('docs')}>ドキュメント</button>
           <button type="button" role="tab" aria-selected={tab === 'trials'} className={tab === 'trials' ? 'on' : TRIAL_TARGETS.map(hl).find(Boolean) ?? ''} onClick={() => setTab('trials')}>試作・試験情報</button>
@@ -307,6 +321,17 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
         {tab === 'members' && <MembersEditor data={data} setData={setData} pj={pj} me={me.userId} toast={toast} hl={hl} />}
       </section>
 
+      {downloading && <DownloadDialog data={data} pid={id} top={top} user={me.userId} edit={edit} hl={hl} onCancel={() => setDownloading(false)} onOk={(o) => { setDownloading(false); setDlBusy(o); }} />}
+      {dlBusy && (
+        <div className="loading-back" role="alertdialog" aria-modal="true" aria-busy="true" aria-labelledby="dl-title">
+          <div className="loading-box">
+            <span className="spinner" aria-hidden="true" />
+            <b id="dl-title">ダウンロード中…</b>
+            <span className="muted small">{dlBusy.top} と子ファイル</span>
+            <div className="bar"><div className="fill-anim" style={{ animationDuration: `${UPLOAD_SECONDS}s` }} /></div>
+          </div>
+        </div>
+      )}
       {picking && <PickDialog data={data} setData={setData} user={me.userId} hl={hl} toast={toast} onCancel={() => setPicking(false)} onUpload={(f) => { setPicking(false); setLoading(f); }} />}
       {loading && (
         <div className="loading-back" role="alertdialog" aria-modal="true" aria-busy="true" aria-labelledby="loading-title">
@@ -381,13 +406,66 @@ export function RequestDialog({ data, setData, me, hl, toast, top, onClose }: Pa
   );
 }
 
+/** プロジェクトのCADをローカルPCへダウンロード（取出）する。アセンブリを選ぶと子ファイルも一緒に */
+function DownloadDialog({ data, pid, top, user, edit, hl, onCancel, onOk }: { data: DemoData; pid: string; top: string; user: string; edit: boolean; hl: (t: string) => string; onCancel: () => void; onOk: (o: { top: string; mode: DownloadMode; overwrite: boolean }) => void }) {
+  const asm = sheet(data, 'CADデータ').filter((c) => c['プロジェクト'] === pid && c['区分'] === 'ASSY').sort((a, b) => Number(b['ファイル名'] === top) - Number(a['ファイル名'] === top));
+  const [sel, setSel] = useState(top || String(asm[0]?.['ファイル名'] ?? ''));
+  const [mode, setMode] = useState<DownloadMode>(edit ? 'チェックアウト' : '参照取出');
+  const [overwrite, setOverwrite] = useState(false);
+  const plan = sel ? downloadPlan(data, sel, user) : null;
+  return (
+    <div className="modal-back" role="dialog" aria-modal="true" aria-labelledby="dl-dlg-title">
+      <div className="modal wide">
+        <div className="modal-head"><h2 id="dl-dlg-title">CADデータをダウンロード</h2></div>
+        <div className="modal-body">
+          <p className="muted small">ローカルPCの作業フォルダ <span className="mono">C:\Work\{user}</span>（デモ用の仮想フォルダ）へ取り出します。アセンブリを選ぶと、その下の子ファイルもまとめて取り出します。共通部品はいつも参照取出です。</p>
+          <div className="list pick-list" role="listbox" aria-label="ダウンロードするアセンブリ">
+            {asm.map((r) => {
+              const f = String(r['ファイル名']);
+              return (
+                <div key={f} role="option" aria-selected={sel === f} tabIndex={0} className={`list-row${sel === f ? ' sel' : ''}`} onClick={() => setSel(f)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setSel(f); }}>
+                  <span className="name"><CadBadge cad={r['CAD']} /><span className="ellipsis">{f}</span>{f === top && <span className="tag accent">TOP</span>}<span className="tag">版{r['版']}</span></span>
+                  <span className="muted small">{r['品名']}</span>
+                </div>
+              );
+            })}
+          </div>
+          <div className="form-grid">
+            <div className="field"><span className="small">取り出し方</span>
+              <div className="seg" role="radiogroup" aria-label="取り出し方">
+                {(['チェックアウト', '参照取出'] as const).map((m) => <button key={m} type="button" role="radio" aria-checked={mode === m} disabled={m === 'チェックアウト' && !edit} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>{m === 'チェックアウト' ? 'チェックアウト（編集する）' : '参照取出（見るだけ）'}</button>)}
+              </div>
+            </div>
+            <div className="field"><span className="small">PCに同じファイルがあるとき</span>
+              <div className="seg" role="radiogroup" aria-label="上書き">
+                {[false, true].map((o) => <button key={String(o)} type="button" role="radio" aria-checked={overwrite === o} className={overwrite === o ? 'on' : ''} onClick={() => setOverwrite(o)}>{o ? '上書きする' : '上書きしない'}</button>)}
+              </div>
+            </div>
+          </div>
+          {plan && (
+            <div className="kv">
+              <span>取り出すファイル</span><b className="mono">{plan.total} 件</b>
+              <span>うち共通部品（参照取出）</span><span className="mono">{plan.common} 件</span>
+              <span>PCにもうあるファイル</span><span className="mono">{plan.onPc} 件{plan.onPc > 0 ? (overwrite ? '（PLMの版で上書きします）' : '（そのまま残します。取出の記録だけ付けます）') : ''}</span>
+            </div>
+          )}
+        </div>
+        <div className="modal-foot">
+          <button type="button" className="btn" onClick={onCancel}>キャンセル</button>
+          <button type="button" className={`btn primary ${hl('pj-download')}`} disabled={!sel} onClick={() => onOk({ top: sel, mode, overwrite })}>ダウンロード</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function PickDialog({ data, setData, user, hl, toast, onCancel, onUpload }: { data: DemoData; setData: (d: DemoData) => void; user: string; hl: (t: string) => string; toast: (m: string) => void; onCancel: () => void; onUpload: (file: string) => void }) {
   const mine = sheet(data, 'ローカルPC').filter((r) => (!r['所有者'] || r['所有者'] === user) && Number(r['存在']) !== 0);
   const childSet = new Set(sheet(data, '構成').filter((r) => r['親ファイル']).map((r) => String(r['子ファイル'])));
   const asm = mine.filter((r) => r['区分'] === 'ASSY').sort((a, b) => Number(childSet.has(String(a['ファイル名']))) - Number(childSet.has(String(b['ファイル名']))));
   const [sel, setSel] = useState('');
   // 設計変更のデモは、FS-750 のTOPが登録済みで、まだ変えていないときだけ出す
-  const canRevise = !!cadOf(data, 'FS750_FRONT_SUSPENSION.CATProduct') && !isRevised(data) && mine.some((r) => r['ファイル名'] === 'FS750_FRONT_SUSPENSION.CATProduct');
+  const canRevise = !!cadOf(data, 'FS750_FRONT_SUSPENSION.CATProduct') && !isRevised(data) && mine.some((r) => r['ファイル名'] === 'FS750_FRONT_SUSPENSION.CATProduct') && checkedOutBy(data, 'FS750_FRONT_SUSPENSION.CATProduct', user);
   return (
     <div className="modal-back" role="dialog" aria-modal="true" aria-labelledby="pick-title">
       <div className="modal wide">
@@ -409,6 +487,9 @@ function PickDialog({ data, setData, user, hl, toast, onCancel, onUpload }: { da
               );
             })}
           </div>
+          {!canRevise && !isRevised(data) && !!cadOf(data, 'FS750_FRONT_SUSPENSION.CATProduct') && !checkedOutBy(data, 'FS750_FRONT_SUSPENSION.CATProduct', user) && (
+            <p className="muted small">CADを直すときは、先に「CADデータをダウンロード」でTOPアセンブリをチェックアウトします。</p>
+          )}
           {canRevise && (
             <div className="revise-box">
               <span className="small grow">デモ用：CADで設計を変えたことにします（フェンダ補強プレートを追加、マッドガードを削除、ボルトの員数 4→6、フロントフェンダの材質 ABS→PP）。</span>

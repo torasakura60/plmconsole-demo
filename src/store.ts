@@ -742,6 +742,36 @@ export function reviseDesign(src: DemoData, user: string): DemoData {
 }
 /** ローカルで変わったファイル（登録済みで、PCの方が新しいもの） */
 export const changedLocal = (d: DemoData, top: string) => descendants(d, top).filter((f) => Number(localOf(d, f)?.['編集済'] ?? 0) === 1 && !!cadOf(d, f));
+/** プロジェクトのCADをローカルPCへダウンロード（取出）。アセンブリを選ぶと子ファイルもまとめて。共通部品はいつも参照取出 */
+export type DownloadMode = 'チェックアウト' | '参照取出';
+export function downloadAssembly(src: DemoData, top: string, mode: DownloadMode, overwrite: boolean, user: string): DemoData {
+  const d = clone(src);
+  const t = now();
+  for (const f of descendants(d, top)) {
+    const c = cadOf(d, f);
+    if (!c) continue;
+    const how: DownloadMode = isCommon(c) ? '参照取出' : mode;
+    if (how === 'チェックアウト') { c['状態'] = '編集中'; history(d, f, Number(c['版']), 'チェックアウト', user); }
+    d['取出'] = [{ ファイル名: f, 版: c['版'], 取出方法: how, 取出者: user, 取出日時: t, 同期: '同期済' }, ...sheet(d, '取出').filter((r) => r['ファイル名'] !== f)];
+    const l = localOf(d, f);
+    const row = { ファイル名: f, 品名: c['品名'], CAD: c['CAD'], 区分: c['区分'], 品番: c['品番'], 材質: c['材質'] ?? '', 体積cm3: c['体積cm3'] ?? '', 更新日時: t, サイズKB: c['サイズKB'] ?? '', 存在: 1, 編集済: 0, 所有者: user };
+    // 上書きしない：PCにもうあるファイルはそのまま（取出の記録だけ付ける）
+    if (l && Number(l['存在']) !== 0) { if (overwrite) Object.assign(l, row); }
+    else if (l) Object.assign(l, row);
+    else d['ローカルPC'] = [...sheet(d, 'ローカルPC'), row];
+  }
+  return d;
+}
+/** ダウンロードの前に：何件あって、そのうちPCにもうあるのは何件か */
+export function downloadPlan(d: DemoData, top: string, user: string) {
+  const files = descendants(d, top).filter((f) => !!cadOf(d, f));
+  const common = files.filter((f) => isCommon(cadOf(d, f))).length;
+  const onPc = files.filter((f) => { const l = localOf(d, f); return !!l && Number(l['存在']) !== 0 && (!l['所有者'] || l['所有者'] === user); }).length;
+  return { total: files.length, common, onPc };
+}
+/** そのファイルを自分がチェックアウトしているか */
+export const checkedOutBy = (d: DemoData, file: string, user: string) => { const r = checkoutOf(d, file); return !!r && r['取出方法'] === 'チェックアウト' && r['取出者'] === user; };
+
 /** 再登録：変わったファイルの版を上げ、新しいファイルは登録し、EBOMを作り直して次の版にする */
 export function reuploadToProject(src: DemoData, projectId: string, top: string, user: string): DemoData {
   const changed = changedLocal(src, top);
@@ -755,6 +785,9 @@ export function reuploadToProject(src: DemoData, projectId: string, top: string,
     addVersion(d, f, ver, Number(l['サイズKB'] ?? 0));
   }
   for (const f of descendants(d, top)) { const l = localOf(d, f); if (l) l['編集済'] = 0; }
+  // チェックインしたので、自分のチェックアウトを外す（ファイルは参照としてPCに残る）
+  const files = new Set(descendants(d, top));
+  for (const r of sheet(d, '取出')) if (files.has(String(r['ファイル名'])) && r['取出方法'] === 'チェックアウト' && r['取出者'] === user) { r['取出方法'] = '参照取出'; const c = cadOf(d, String(r['ファイル名'])); if (c && c['状態'] === '編集中') c['状態'] = '登録済'; r['版'] = c?.['版'] ?? r['版']; }
   const ver = Math.max(0, ...ebomVersions(d, top).map((r) => Number(r['版']))) + 1;
   d = buildEbom(d, top, user);
   snapshotEbom(d, top, ver, user, 'CADの再登録（設計変更）');

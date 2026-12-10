@@ -1,7 +1,7 @@
 // 手順ガイド：データの状態から、いまどの手順か・次にどこを押すかを決める（設計書 v1.1 §11.8 カンバン版のデモシナリオ 14手順）
 import { DemoData, Row } from './data';
 import { cardsOf, Lane, LANE_COLUMNS } from './kanban';
-import { info, isRevised, sheet } from './store';
+import { checkedOutBy, info, isRevised, sheet } from './store';
 import { PersonaId, ScenarioId } from './scenarios';
 
 type ByData<T> = T | ((d: DemoData) => T);
@@ -53,9 +53,9 @@ const flowSteps: GuideStep[] = [
     done: (d) => reached(design(d), '設計中'),
   },
   {
-    title: 'CADを直して再登録し、変化点Viewで比べる', who: 'designer', page: 'projects', tab: (d) => (ebomVer(d) >= 2 ? 'ebom' : 'cad'),
-    target: (d) => (ebomVer(d) >= 2 ? 'pj-diff' : isRevised(d) ? 'pj-upload' : 'pj-revise'),
-    hint: '「CADデータ」タブで「ローカルPCからアップロード」を開き、「CADで設計変更（デモ）」を押します（フェンダまわりの部品を足す・消す、員数と材質を変える、という変更をしたことにします）。「変更あり」になったTOPアセンブリを選んでアップロードし、OKで再登録するとEBOMが版2になります。最後に「EBOM」タブの「変化点View」で、追加（緑）・削除（赤）・変更（黄）を見ます。',
+    title: 'CADを取り出して直し、再登録して変化点Viewで比べる', who: 'designer', page: 'projects', tab: (d) => (ebomVer(d) >= 2 ? 'ebom' : 'cad'),
+    target: (d) => (ebomVer(d) >= 2 ? 'pj-diff' : isRevised(d) ? 'pj-upload' : checkedOutBy(d, flowTop(d), 'saburo') ? 'pj-revise' : 'pj-download'),
+    hint: '「CADデータ」タブで「CADデータをダウンロード」を押し、TOPアセンブリを「チェックアウト（編集する）」でローカルPCへ取り出します（子ファイルも一緒。PCに同じファイルがあるときは、上書きする・しないを選べます）。次に「ローカルPCからアップロード」を開き、「CADで設計変更（デモ）」を押します（フェンダまわりの部品を足す・消す、員数と材質を変える、という変更をしたことにします）。「変更あり」になったTOPアセンブリを選んでアップロードし、OKで再登録するとEBOMが版2になります。最後に「EBOM」タブの「変化点View」で、追加（緑）・削除（赤）・変更（黄）を見ます。',
     done: (d, ui) => ebomVer(d) >= 2 && ui.has('pj-diff'),
   },
   {
