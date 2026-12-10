@@ -429,13 +429,61 @@ const ebomVersions = [
   { 製品: 'CV_CONVEYOR_UNIT.SLDASM', 版: 2, 作成者: 'taro', 作成日時: '2026-11-20 10:00', メモ: 'ベルト 600幅化・蛇行対策' },
 ];
 
+// 準備中より先に進んでいるプロジェクトには、CADデータ（と構成・EBOMの版1）を入れておく
+const moreCad = [];
+const moreStructure = [];
+const moreEbom = [];
+const moreEbomVer = [];
+const buildEbom = (top, items, struct, ver, who, at, memo) => {
+  let n = 0;
+  const item = (f) => items.find((x) => x.ファイル名 === f) ?? commonCad.find((x) => x.ファイル名 === f);
+  const walk = (file, parent, qty, path) => {
+    const it = item(file);
+    const id = `E${String(++n).padStart(4, '0')}`;
+    moreEbom.push({ 製品: top, 行ID: id, 親行ID: parent, 品番: it?.品番 ?? '', 品名: it?.品名 ?? file, 員数: qty, 手配区分: it?.区分 === 'STD' ? '購入' : '内製', 材質: it?.区分 === 'STD' ? (/ボルト|ナット|ピン/.test(it.品名) ? 'SCM435' : /Oリング|シール/.test(it.品名) ? 'NBR' : '') : (it?.材質 ?? ''), 出所: 'CAD', CADファイル: file, 構成パス: `${path}/${file}`, 並び: n });
+    for (const c of struct.filter((r) => r.親ファイル === file)) walk(c.子ファイル, id, c.員数, `${path}/${file}`);
+  };
+  walk(top, '', 1, '');
+  moreEbomVer.push({ 製品: top, 版: ver, 作成者: who, 作成日時: at, メモ: memo });
+  info.push({ 項目: `EBOM版:${top}`, 値: String(ver) }, { 項目: `EBOM作成:${top}`, 値: `${at} ${who}` });
+};
+// フロントサスペンションの1セット（FS_ の構成をコードを替えて使う）
+const fsSet = (pid, code, name, 状態, 登録者, 登録日, withStructure) => {
+  const toP = (f) => (f && f.startsWith('FS_') ? f.replace(/^FS_/, `${code}_`) : f);
+  const rows = [...seen.values()].filter((r) => r.区分 !== 'STD').map((r) => ({ ファイル名: toP(r.ファイル名), 品名: r.ファイル名 === 'FS_FRONT_SUSPENSION.CATProduct' ? name : r.品名, CAD: r.CAD, 区分: r.区分, 品番: String(r.品番).replace(/^FS-/, `${code}-`), 版: 1, 状態, フォルダ: pid, プロジェクト: pid, 共通部品: 0, 登録者, 登録日, 材質: r.材質 ?? '', 体積cm3: r.体積cm3 ?? '' }));
+  moreCad.push(...rows);
+  const st = structure.map((r) => ({ ...r, 親ファイル: toP(r.親ファイル), 子ファイル: toP(r.子ファイル) }));
+  if (withStructure) moreStructure.push(...st);
+  return { top: toP('FS_FRONT_SUSPENSION.CATProduct'), rows, st };
+};
+// FS-700（P-0002・DR1前）：五郎が設計中。版1を登録済み、EBOM 版1
+{
+  const r = fsSet('P-0002', 'FS', 'フロントサスペンション FS-700 総組', '登録済', 'goro', '2026-11-28', false);
+  buildEbom(r.top, r.rows, r.st, 1, 'goro', '2026-11-28 17:00', 'CADの初回登録');
+}
+// FS-500（P-0003）・FS-150S（P-0005）：旧システムから移行したCAD（版1・承認済）。出図版の記録はない
+for (const [pid, code] of [['P-0003', 'FS500'], ['P-0005', 'FS150S']]) {
+  const pj = K.pastProjects.find((x) => x.プロジェクトID === pid);
+  const r = fsSet(pid, code, `フロントサスペンション ${pj.機種} 総組`, '承認済', 'ichiro', pj.終了, true);
+  pj.TOPアセンブリ = r.top;
+  pj.備考 = '旧システムから移行したCADです（版1・承認済）。出図版の記録がないため、コピー元にできません';
+}
+// CV-800（P-0008・DR1前）：CV-600 の構成を元に五郎が設計中。版1を登録済み、EBOM 版1
+{
+  const toC = (f) => (f && f.startsWith('CV_') ? f.replace(/^CV_/, 'CV800_') : f);
+  const rows = cad.map((c) => ({ ...c, ファイル名: toC(c.ファイル名), 品名: c.ファイル名 === 'CV_CONVEYOR_UNIT.SLDASM' ? '搬送ユニット CV-800 総組' : String(c.品名).replace('0.4kW', '0.75kW'), 品番: String(c.品番).replace(/^CV-/, 'CV800-'), 版: 1, 状態: '登録済', フォルダ: 'P-0008', プロジェクト: 'P-0008', 登録者: 'goro', 登録日: '2026-12-01' }));
+  moreCad.push(...rows);
+  const st = cvStructure.map((r) => ({ ...r, 親ファイル: toC(r.親ファイル), 子ファイル: toC(r.子ファイル) }));
+  moreStructure.push(...st);
+  buildEbom('CV800_CONVEYOR_UNIT.SLDASM', rows, st, 1, 'goro', '2026-12-01 17:00', 'CADの初回登録');
+}
 for (const v of pastEbomVer) info.push({ 項目: `EBOM版:${v.製品}`, 値: '3' }, { 項目: `EBOM作成:${v.製品}`, 値: `${v.作成日時} taro` });
 const wb = XLSX.utils.book_new();
 const add = (name, data) => XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), name);
 add('情報', info);
 add('ローカルPC', [...local, ...local750]);
-add('構成', [...structure, ...structure750, ...cvStructure, ...pastStructure]);
-add('CADデータ', [...cad, ...commonCad, ...pastCad]);
+add('構成', [...structure, ...structure750, ...cvStructure, ...pastStructure, ...moreStructure]);
+add('CADデータ', [...cad, ...commonCad, ...pastCad, ...moreCad]);
 add('履歴', history);
 add('ユーザ', users);
 add('承認ルート', routes);
@@ -451,9 +499,9 @@ add('PJ_非稼働日', pjHol);
 add('PJ_項目マスタ', pjCats);
 add('PJ_ステータスマスタ', pjSts);
 add('PJ_紐づけ', pjLinks);
-add('EBOM', [...cvEbom, ...pastEbom]);
-add('EBOM_版', [...ebomVersions, ...pastEbomVer]);
-add('EBOM_版履歴', [...ebomHistory, ...pastEbom.map((r) => ({ ...r, 版: 3 }))]);
+add('EBOM', [...cvEbom, ...pastEbom, ...moreEbom]);
+add('EBOM_版', [...ebomVersions, ...pastEbomVer, ...moreEbomVer]);
+add('EBOM_版履歴', [...ebomHistory, ...pastEbom.map((r) => ({ ...r, 版: 3 })), ...moreEbom.map((r) => ({ ...r, 版: 1 }))]);
 add('PJ_雛形', tplRows);
 add('メーカー', makers);
 add('PJ_文書', pjDocs);
@@ -475,7 +523,7 @@ add('プロジェクト', [
   { プロジェクトID: 'P-0001', 機種: 'CV-600', コード: 'CV600', プロジェクト名: '搬送ユニット CV-600 開発', 開始: '2026-09-01', 終了: '2027-03-31', 管理者: 'taro', メンバー: 'taro:管理者,saburo:編集,hanako:参照,jiro:参照', TOPアセンブリ: 'CV_CONVEYOR_UNIT.SLDASM', 雛形: '中型', 現在のステータス: '最終レビュー', 状態: '進行中', 作成日時: '2026-09-01 09:00', ...K.projectExtra['P-0001'] },
   { プロジェクトID: 'P-0002', 機種: 'FS-700', コード: 'FS700', プロジェクト名: 'フロントサスペンション開発', 開始: '2026-11-01', 終了: '2027-03-31', 管理者: 'taro', メンバー: 'taro:管理者,goro:編集,saburo:参照,hanako:参照,jiro:参照', TOPアセンブリ: 'FS_FRONT_SUSPENSION.CATProduct', 雛形: '大型', 現在のステータス: 'DR1前', 状態: '進行中', 作成日時: '2026-11-01 09:00', ...K.projectExtra['P-0002'] },
   // 五郎が管理する進行中のプロジェクト。太郎・三郎・花子は参照だけ（「自分のプロジェクトだけ」を外すと見える）
-  { プロジェクトID: 'P-0008', 機種: 'CV-800', コード: 'CV800', プロジェクト名: '搬送ユニット CV-800 開発', 開始: '2026-11-15', 終了: '2027-06-30', 管理者: 'goro', メンバー: 'goro:管理者,taro:参照,saburo:参照,hanako:参照', TOPアセンブリ: '', 雛形: '中型', 現在のステータス: 'DR1前', 状態: '進行中', 作成日時: '2026-11-15 09:00', ...K.projectExtra['P-0008'] },
+  { プロジェクトID: 'P-0008', 機種: 'CV-800', コード: 'CV800', プロジェクト名: '搬送ユニット CV-800 開発', 開始: '2026-11-15', 終了: '2027-06-30', 管理者: 'goro', メンバー: 'goro:管理者,taro:参照,saburo:参照,hanako:参照', TOPアセンブリ: 'CV800_CONVEYOR_UNIT.SLDASM', 雛形: '中型', 現在のステータス: 'DR1前', 状態: '進行中', 作成日時: '2026-11-15 09:00', ...K.projectExtra['P-0008'] },
   ...K.pastProjects,
 ]);
 add('取出', []);
