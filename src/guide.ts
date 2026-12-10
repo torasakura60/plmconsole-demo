@@ -50,7 +50,7 @@ const flowSteps: GuideStep[] = [
   },
   {
     title: 'TOPアセンブリをアップロード', who: 'designer', page: 'projects', target: 'pj-upload',
-    hint: '設計担当者に切り替えて、作ったプロジェクトを開き「ローカルPCからアップロード」を押します。TOPの印が付いた FS750_FRONT_SUSPENSION.CATProduct を選んで「アップロード」。子ファイルも一緒にアップロードされます。',
+    hint: '設計担当者に切り替えて、作ったプロジェクトを開き「ローカルPCからアップロード」を押します（ボタンは「CADデータ」タブを開くと出ます）。TOPの印が付いた FS750_FRONT_SUSPENSION.CATProduct を選んで「アップロード」。子ファイルも一緒にアップロードされます。',
     done: (d, ui) => ui.has('pj-uploaded') || uploaded(d),
   },
   {
@@ -60,7 +60,7 @@ const flowSteps: GuideStep[] = [
   },
   {
     title: '設計を変えて再登録（EBOM 版2）', who: 'designer', page: 'projects', target: (d) => (isRevised(d) ? 'pj-upload' : 'pj-revise'),
-    hint: 'もう一度「ローカルPCからアップロード」を開き、「CADで設計変更（デモ）」を押します（フェンダまわりの部品を足す・消す・員数と材質を変える、という変更をしたことにします）。変更ありになったTOPアセンブリを選んでアップロードし、OKで再登録するとEBOMが版2になります。',
+    hint: '「CADデータ」タブでもう一度「ローカルPCからアップロード」を開き、「CADで設計変更（デモ）」を押します（フェンダまわりの部品を足す・消す・員数と材質を変える、という変更をしたことにします）。変更ありになったTOPアセンブリを選んでアップロードし、OKで再登録するとEBOMが版2になります。',
     done: (d) => ebomVer(d) >= 2,
   },
   {
@@ -79,18 +79,18 @@ const flowSteps: GuideStep[] = [
     done: (d) => noteLinked(d),
   },
   {
-    title: '承認申請（試作出図）', who: 'designer', page: 'projects', target: 'pj-request',
-    hint: 'プロジェクトの上にある「承認申請（試作出図）」を押します。ルートは「試作出図」で、第1段が設計承認（設計 太郎）、第2段が購買承認（購買 六子）です。コメントを確認して「申請する」を押します。',
+    title: '承認申請（試作出図）', who: 'designer', page: 'inbox', target: 'pj-request',
+    hint: '左のメニューの「承認」を開き、「承認申請」タブでプロジェクトの「承認申請（試作出図）」を押します。ルートは「試作出図」で、第1段が設計承認（設計 太郎）、第2段が購買承認（購買 六子）です。コメントを確認して「申請する」を押します。',
     done: (d) => !!flowReq(d),
   },
   {
     title: '設計承認（STEPに変換）', who: 'lead', page: 'inbox', target: inboxTarget('taro'),
-    hint: '設計責任者に切り替えて、承認待ちから試作出図の依頼を開きます。3Dで形状を確かめて「承認して第2段へ回付」を押すと、STEPへの変換が始まります（見本）。STEPはドキュメントの「試作・試験」に入り、プロジェクトのステータスは「試作出図済」になります。',
+    hint: '設計責任者に切り替えて、「承認」画面の承認待ちから試作出図の依頼を開きます。3Dで形状を確かめて「承認して第2段へ回付」を押すと、STEPへの変換が始まります（見本）。STEPはドキュメントの「試作・試験」に入り、プロジェクトのステータスは「試作出図済」になります。',
     done: (d) => designApproved(d),
   },
   {
     title: '購買承認', who: 'buyer', page: 'inbox', target: inboxTarget('rokuko'),
-    hint: '購買担当に切り替えて、承認待ちから同じ依頼を開き「承認（最終）」を押します。プロジェクトの購買手配欄に「手配待ち」の行ができます。',
+    hint: '購買担当に切り替えて、「承認」画面の承認待ちから同じ依頼を開き「承認（最終）」を押します。プロジェクトの購買手配欄に「手配待ち」の行ができます。',
     done: (d) => flowReq(d)?.['状態'] === '承認済',
   },
   {

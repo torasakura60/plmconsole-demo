@@ -183,10 +183,7 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
   const [picking, setPicking] = useState(false);
   const [loading, setLoading] = useState<string>('');
   const [confirm, setConfirm] = useState<string>('');
-  const [requesting, setRequesting] = useState(false);
   const edit = canEdit(pj, me.userId);
-  // このプロジェクトのTOPアセンブリで出した試作出図の申請（差戻しは除く）
-  const flowReq = sheet(data, '承認依頼').find((r) => r['ルート'] === FLOW_ROUTE && r['ファイル名'] === pj['TOPアセンブリ'] && r['状態'] !== '差戻し');
   const cads = sheet(data, 'CADデータ').filter((c) => c['プロジェクト'] === id);
   const top = String(pj['TOPアセンブリ'] ?? '');
   const scraps = sheet(data, 'スクラップ').filter((x) => x['プロジェクト'] === id && noteAccess(x, me.userId));
@@ -220,15 +217,12 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
         ) : <ProjectStatus s={pj['現在のステータス']} />}
         <span className="grow" />
         <button type="button" className="btn" onClick={() => { openProjectLater(id); go('project'); }}><Icon name="gantt" size={16} />スケジュール</button>
-        {edit && top && cadOf(data, top) && (
-          <button type="button" className={`btn ${hl('pj-request')}`} disabled={!!flowReq} title={flowReq ? `${flowReq['依頼ID']} で申請済み（${flowReq['状態']}）` : undefined} onClick={() => setRequesting(true)}><Icon name="send" size={16} />{flowReq ? `試作出図 ${flowReq['状態']}` : '承認申請（試作出図）'}</button>
-        )}
-        {edit && <button type="button" className={`btn primary ${hl('pj-upload') || (picking ? '' : hl('pj-revise'))}`} onClick={() => setPicking(true)}><Icon name="download" size={16} />ローカルPCからアップロード</button>}
+        {edit && tab === 'cad' && <button type="button" className={`btn primary ${hl('pj-upload') || (picking ? '' : hl('pj-revise'))}`} onClick={() => setPicking(true)}><Icon name="download" size={16} />ローカルPCからアップロード</button>}
       </div>
       <section className="panel">
         <div className="tabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === 'kanban'} className={tab === 'kanban' ? 'on' : ''} onClick={() => setTab('kanban')}>カンバン<span className="count">{sheet(data, 'カンバン').filter((c) => c['プロジェクトID'] === id).length}</span></button>
-          <button type="button" role="tab" aria-selected={tab === 'cad'} className={tab === 'cad' ? 'on' : ''} onClick={() => setTab('cad')}>CADデータ<span className="count">{cads.length}</span></button>
+          <button type="button" role="tab" aria-selected={tab === 'cad'} className={tab === 'cad' ? 'on' : hl('pj-upload') || hl('pj-revise')} onClick={() => setTab('cad')}>CADデータ<span className="count">{cads.length}</span></button>
           <button type="button" role="tab" aria-selected={tab === 'ebom'} className={`${tab === 'ebom' ? 'on' : ''} ${tab !== 'ebom' ? hl('pj-ebom') || hl('pj-diff') : ''}`} onClick={() => { setTab('ebom'); if (top) mark('pj-ebom'); }}>EBOM</button>
           <button type="button" role="tab" aria-selected={tab === 'docs'} className={tab === 'docs' ? 'on' : ''} onClick={() => setTab('docs')}>ドキュメント</button>
           <button type="button" role="tab" aria-selected={tab === 'trials'} className={tab === 'trials' ? 'on' : TRIAL_TARGETS.map(hl).find(Boolean) ?? ''} onClick={() => setTab('trials')}>試作・試験情報</button>
@@ -301,7 +295,6 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
         {tab === 'members' && <MembersEditor data={data} setData={setData} pj={pj} me={me.userId} toast={toast} hl={hl} />}
       </section>
 
-      {requesting && <RequestDialog {...props} top={top} onClose={(ok) => { setRequesting(false); if (ok) setTab('cad'); }} />}
       {picking && <PickDialog data={data} setData={setData} user={me.userId} hl={hl} toast={toast} onCancel={() => setPicking(false)} onUpload={(f) => { setPicking(false); setLoading(f); }} />}
       {loading && (
         <div className="loading-back" role="alertdialog" aria-modal="true" aria-busy="true" aria-labelledby="loading-title">
@@ -338,7 +331,7 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
 }
 
 /** 承認申請（試作出図）：設計承認（設計責任者）→ 購買承認（購買担当）の2段 */
-function RequestDialog({ data, setData, me, hl, toast, top, onClose }: PageProps & { top: string; onClose: (ok: boolean) => void }) {
+export function RequestDialog({ data, setData, me, hl, toast, top, onClose }: PageProps & { top: string; onClose: (ok: boolean) => void }) {
   const c = cadOf(data, top);
   const steps = routeSteps(data, FLOW_ROUTE);
   const [comment, setComment] = useState('試作出図をお願いします。EBOM 版2（フェンダ補強プレート追加など）を反映しています。');

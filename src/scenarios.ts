@@ -13,7 +13,7 @@ export type Persona = {
   userId: string;
   dept: string;
   menu: MenuItem[];
-  /** メニューには出さないが、ポータルなどから開ける画面（例：承認待ち） */
+  /** メニューには出さないが、ポータルなどから開ける画面（例：承認） */
   pages?: MenuItem[];
 };
 /** 以前の名前（画面側は me.person・me.userId・me.menu だけを使う） */
@@ -40,7 +40,7 @@ const m = {
   bom: { id: 'bom', label: 'BOMエディター', icon: 'tree', stage: 5 },
   work: { id: 'work', label: '作業フォルダ', icon: 'cube', stage: 2 },
   request: { id: 'request', label: '承認依頼', icon: 'send', stage: 2 },
-  inbox: { id: 'inbox', label: '承認待ち', icon: 'check', stage: 3 },
+  inbox: { id: 'inbox', label: '承認', icon: 'check', stage: 3 },
   // カンバン版（v1.1）。part は作るパート（①〜⑤）
   mywork: { id: 'mywork', label: '自分の仕事', icon: 'check', stage: 2 },
   protoList: { id: 'protoList', label: '試作手配の一覧', icon: 'send', stage: 4 },
@@ -53,7 +53,7 @@ const protoMenu = [m.portal, m.mywork, m.projects, m.protoList, m.purchase];
 
 export const PERSONAS: Persona[] = [
   { id: 'lead', title: '設計責任者', person: '設計 太郎', userId: 'taro', dept: '設計一部', menu: [m.portal, m.mywork, m.projects, m.inbox, m.project, m.common, m.search, m.bom, m.note, m.scrap] },
-  { id: 'designer', title: '設計担当者', person: '設計 三郎', userId: 'saburo', dept: '設計一部', menu: [m.portal, m.mywork, m.projects, m.project, m.work, m.search, m.request, m.common, m.bom, m.note, m.scrap] },
+  { id: 'designer', title: '設計担当者', person: '設計 三郎', userId: 'saburo', dept: '設計一部', menu: [m.portal, m.mywork, m.projects, m.inbox, m.project, m.work, m.search, m.request, m.common, m.bom, m.note, m.scrap] },
   { id: 'buyer', title: '試作管理係', person: '試作 六子', userId: 'rokuko', dept: '試作管理課', menu: protoMenu, pages: [m.inbox] },
   { id: 'chief', title: '試作管理 上長', person: '試作 八郎', userId: 'hachiro', dept: '試作管理課 課長', menu: protoMenu, pages: [m.inbox] },
   { id: 'tester', title: '試験部', person: '試験 七郎', userId: 'shichiro', dept: '試験部', menu: [m.portal, m.mywork, m.projects, m.testList, m.booking], pages: [m.inbox] },

@@ -46,6 +46,9 @@ export default function Bom({ data, setData, me, toast }: PageProps) {
   const [top, setTop] = useState(tops[0] ?? '');
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [xml, setXml] = useState('');
+  // mcframeへ構成を送る（デモでは実際には送らない）
+  const [sending, setSending] = useState<'' | 'busy' | 'done'>('');
+  const [sentAt, setSentAt] = useState('');
   const [onlyDiff, setOnlyDiff] = useState(false);
   const rows = useMemo(() => sheet(data, 'EBOM').filter((r) => r['製品'] === top), [data, top]);
   const topItem = cadOf(data, top) ?? localOf(data, top);
@@ -110,7 +113,7 @@ export default function Bom({ data, setData, me, toast }: PageProps) {
 
   return (
     <div className="page">
-      <div className="page-title"><h1>BOMエディター</h1><span className="muted">CADの構成からEBOMを作り、品目や属性を直してXMLで渡します（製品版ではXVLとして生産管理へ。デモはXMLの作成まで）</span></div>
+      <div className="page-title"><h1>BOMエディター</h1><span className="muted">CADの構成からEBOMを作り、品目や属性を直して、XML作成またはmcframeへ構成を送ります（デモでは実際には送りません）</span></div>
       <section className="panel form-panel">
         <div className="row wrap">
           <div className="field">
@@ -123,13 +126,15 @@ export default function Bom({ data, setData, me, toast }: PageProps) {
             <span>{topItem?.['品名']}<span className="muted small">・{topItem?.['品番']}</span></span>
             <span className="muted small">{registered ? 'PDMに登録済みの構成から作ります' : 'PDMに未登録のため、ローカルPCの構成から作ります（一般ユーザーの手順1で登録できます）'}</span>
             {made && <span className="muted small">EBOM 版{version}・作業中・作成 {made.split(' ').slice(0, 2).join(' ')}</span>}
+            {sentAt && <span className="muted small">mcframeへ連携済み {sentAt}</span>}
           </div>
           <span className="grow" />
           {rows.length === 0
             ? <button type="button" className="btn primary" disabled={!top} onClick={create}>CADの構成からEBOMを作る</button>
             : <>
               <button type="button" className="btn" onClick={() => { const r = syncEbom(data, top); setData(r.data); toast(r.added || r.removed ? `CADの変更を取り込みました（追加${r.added}・削除の印${r.removed}）` : 'CADの構成に変更はありませんでした'); }}>CADの変更を取り込む</button>
-              <button type="button" className="btn primary" onClick={() => { setXml(toXml(rows, top, { partNo: String(topItem?.['品番'] ?? ''), name: String(topItem?.['品名'] ?? ''), version, by: me.userId })); toast('XMLを作りました'); }}>XMLを作る</button>
+              <button type="button" className="btn primary" onClick={() => { setXml(toXml(rows, top, { partNo: String(topItem?.['品番'] ?? ''), name: String(topItem?.['品名'] ?? ''), version, by: me.userId })); toast('XMLを作成しました'); }}>XML作成</button>
+              <button type="button" className="btn primary" onClick={() => { setSending('busy'); window.setTimeout(() => { setSending('done'); setSentAt(now().slice(0, 16)); }, 3000); }}>mcframeへ構成を送る</button>
             </>}
         </div>
       </section>
@@ -167,6 +172,15 @@ export default function Bom({ data, setData, me, toast }: PageProps) {
           </div>
           <pre className="xml" aria-label="作ったXML">{xml}</pre>
         </section>
+      )}
+      {sending && (
+        <div className="loading-back" role="alertdialog" aria-modal="true" aria-busy={sending === 'busy'} aria-labelledby="mc-title">
+          <div className="loading-box">
+            {sending === 'busy'
+              ? <><span className="spinner" aria-hidden="true" /><b id="mc-title">mcframe連携中</b><span className="muted small">EBOM 版{version}（{rows.length}行）の構成を送っています</span></>
+              : <><span className="mc-ok" aria-hidden="true">✓</span><b id="mc-title">正しく連携されました</b><button type="button" className="btn primary" onClick={() => setSending('')}>OK</button></>}
+          </div>
+        </div>
       )}
     </div>
   );

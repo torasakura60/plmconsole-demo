@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from 'react';
 import { DEMO_REQUEST } from '../guide';
-import { approvalRecords, approve, cadOf, convertToStep, currentApprovers, FLOW_ROUTE, isCommon, openPurchase, requestSteps, sendBack, sheet, userName } from '../store';
+import { approvalRecords, approve, cadOf, convertToStep, currentApprovers, FLOW_ROUTE, isCommon, openPurchase, projectPerm, requestSteps, sendBack, sheet, userName } from '../store';
+import { RequestDialog } from './Projects';
 import type { ViewFormat } from '../viewer/Viewer';
 import { PageProps } from './types';
 import { CadBadge, StatusPill } from './Work';
@@ -8,17 +9,25 @@ import { CadBadge, StatusPill } from './Work';
 // 3Dビューワ（three.js）は大きいので、承認待ちの画面を開いたときだけ読み込む
 const Viewer = lazy(() => import('../viewer/Viewer'));
 
-export default function Inbox({ data, setData, me, hl, toast, mark }: PageProps) {
+export default function Inbox(props: PageProps) {
+  const { data, setData, me, hl, toast, mark } = props;
   const reqs = sheet(data, '承認依頼');
   const waiting = reqs.filter((r) => currentApprovers(data, r).includes(me.userId));
   const done = reqs.filter((r) => approvalRecords(data, String(r['依頼ID'])).some((a) => a['承認者'] === me.userId));
-  const [list, setList] = useState<'wait' | 'done'>('wait');
+  // 自分が出した申請と、申請できるプロジェクト（編集権限があり、TOPアセンブリが登録済み）
+  const mine = reqs.filter((r) => r['依頼者'] === me.userId);
+  const canApply = sheet(data, 'プロジェクト').filter((p) => {
+    const perm = projectPerm(p, me.userId);
+    return (perm === '管理者' || perm === '編集') && p['TOPアセンブリ'] && cadOf(data, String(p['TOPアセンブリ']));
+  });
+  const [list, setList] = useState<'wait' | 'done' | 'apply'>(() => (hl('pj-request') ? 'apply' : 'wait'));
+  const [applyTop, setApplyTop] = useState('');
   const [sel, setSel] = useState('');
   const [tab, setTab] = useState<'view' | 'hist'>('view');
   const [format, setFormat] = useState<ViewFormat>('xvl');
   const [comment, setComment] = useState('');
   const [converting, setConverting] = useState('');
-  const rows = list === 'wait' ? waiting : done;
+  const rows = list === 'wait' ? waiting : list === 'done' ? done : mine;
   const req = reqs.find((r) => r['依頼ID'] === sel);
 
   const open = (id: string) => {
@@ -32,15 +41,33 @@ export default function Inbox({ data, setData, me, hl, toast, mark }: PageProps)
 
   return (
     <div className="page">
-      <div className="page-title"><h1>承認待ち</h1><span className="muted">自分の番が来た依頼だけが並びます。承認すると次の段の承認者へ自動で回付されます</span></div>
+      <div className="page-title"><h1>承認</h1><span className="muted">「承認待ち」には自分の番が来た依頼が並びます。承認すると次の段の承認者へ自動で回付されます。「承認申請」から自分の申請を出せます</span></div>
       <div className="split inbox">
         <section className="panel inbox-list" aria-label="依頼の一覧">
           <div className="tabs" role="tablist">
             <button type="button" role="tab" aria-selected={list === 'wait'} className={list === 'wait' ? 'on' : ''} onClick={() => setList('wait')}>承認待ち <span className="count">{waiting.length}</span></button>
             <button type="button" role="tab" aria-selected={list === 'done'} className={list === 'done' ? 'on' : ''} onClick={() => setList('done')}>処理済み <span className="count">{done.length}</span></button>
+            <button type="button" role="tab" aria-selected={list === 'apply'} className={list === 'apply' ? 'on' : hl('pj-request')} onClick={() => setList('apply')}>承認申請 <span className="count">{mine.length}</span></button>
           </div>
+          {list === 'apply' && (
+            <div className="apply-box">
+              <b className="small">新しく申請する</b>
+              {canApply.length === 0 && <p className="muted small">申請できるプロジェクトがありません（編集権限があり、TOPアセンブリを登録したプロジェクトから申請できます）。</p>}
+              {canApply.map((p) => {
+                const top = String(p['TOPアセンブリ']);
+                const sent = reqs.find((r) => r['ルート'] === FLOW_ROUTE && r['ファイル名'] === top && r['状態'] !== '差戻し');
+                return (
+                  <div key={String(p['プロジェクトID'])} className="apply-row">
+                    <span className="grow ellipsis"><b>{p['プロジェクト名']}</b><span className="muted small mono"> {top}</span></span>
+                    <button type="button" className={`btn sm ${sent ? '' : hl('pj-request')}`} disabled={!!sent} title={sent ? `${sent['依頼ID']} で申請済み（${sent['状態']}）` : undefined} onClick={() => setApplyTop(top)}>{sent ? `試作出図 ${sent['状態']}` : '承認申請（試作出図）'}</button>
+                  </div>
+                );
+              })}
+              <b className="small">自分の申請</b>
+            </div>
+          )}
           <ul className="req-list">
-            {rows.length === 0 && <li className="muted empty">{list === 'wait' ? '承認待ちの依頼はありません。' : 'まだ処理した依頼はありません。'}</li>}
+            {rows.length === 0 && <li className="muted empty">{list === 'wait' ? '承認待ちの依頼はありません。' : list === 'done' ? 'まだ処理した依頼はありません。' : 'まだ申請はありません。'}</li>}
             {rows.map((r) => {
               const id = String(r['依頼ID']);
               const c = cadOf(data, String(r['ファイル名']));
@@ -64,6 +91,7 @@ export default function Inbox({ data, setData, me, hl, toast, mark }: PageProps)
           )}
         </section>
       </div>
+      {applyTop && <RequestDialog {...props} top={applyTop} onClose={(ok) => { setApplyTop(''); if (ok) mark('pj-requested'); }} />}
     </div>
   );
 

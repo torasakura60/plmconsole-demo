@@ -28,7 +28,7 @@ export default function Portal({ data, me, go }: PageProps) {
       <div className="page-title"><h1>ポータル</h1><span className="muted">{me.person}さんの{hasNote ? '承認依頼・note・スクラップ' : '承認依頼'}</span></div>
       <div className="portal-grid">
         <section className="panel">
-          <div className="panel-head"><b>承認依頼</b><span className="grow" />{hasInbox && <button type="button" className="btn sm ghost" onClick={() => go('inbox')}>承認待ちへ</button>}</div>
+          <div className="panel-head"><b>承認依頼</b><span className="grow" />{hasInbox && <button type="button" className="btn sm ghost" onClick={() => go('inbox')}>承認へ</button>}</div>
           <div className="detail-body">
             <b className="small">自分の承認待ち <span className="count-badge">{waiting.length}</span></b>
             {waiting.length === 0 ? <p className="muted small">あなたの番の依頼はありません。</p>
