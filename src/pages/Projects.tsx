@@ -14,6 +14,7 @@ import { PageProps } from './types';
 import { ProjectDocs, ProjectTrials } from './ProjectInfo';
 import { CadBadge, StatusPill } from './Work';
 import { CardBoard, ProjectBoard } from './Kanban';
+import CopyCreate from './CopyCreate';
 import { markDesignChange } from '../kanban';
 
 export const UPLOAD_SECONDS = 3;
@@ -82,7 +83,14 @@ export default function Projects(props: PageProps) {
   );
 }
 
-function CreateDialog({ data, setData, me, hl, toast, onClose }: PageProps & { onClose: (id?: string) => void }) {
+/** 新規作成：全く新しく作る（CADはあとでアップロード）／既存プロジェクトから作る（コピー、§11.7） */
+function CreateDialog(props: PageProps & { onClose: (id?: string) => void }) {
+  const [mode, setMode] = useState<'new' | 'copy'>('new');
+  if (mode === 'copy') return <CopyCreate {...props} onBack={() => setMode('new')} />;
+  return <NewDialog {...props} toCopy={() => setMode('copy')} />;
+}
+
+function NewDialog({ data, setData, me, hl, toast, onClose, toCopy }: PageProps & { onClose: (id?: string) => void; toCopy: () => void }) {
   const tpls = templateNames(data);
   const endOf = (tpl: string, start: string) => { const b = templateBars(data, tpl, start); return b.reduce((m, x) => (x.終了日 > m ? x.終了日 : m), start); };
   const [f, setF] = useState<ProjectForm>(() => ({ 機種: 'FS-750', コード: 'FS750', プロジェクト名: 'FS-750 フロントサスペンション開発', 開始: '2027-01-06', 終了: endOf('中型', '2027-01-06'), 雛形: tpls.includes('中型') ? '中型' : tpls[0] ?? '' }));
@@ -99,6 +107,10 @@ function CreateDialog({ data, setData, me, hl, toast, onClose }: PageProps & { o
       <div className="modal wide">
         <div className="modal-head"><h2 id="pj-new-title">新規プロジェクト</h2></div>
         <div className="modal-body">
+          <div className="how-create" role="radiogroup" aria-label="作り方">
+            <button type="button" role="radio" aria-checked="true" className="on"><b>全く新しく作る</b><span className="muted small">CADデータはあとでローカルPCからアップロードします</span></button>
+            <button type="button" role="radio" aria-checked="false" onClick={toCopy}><b>既存プロジェクトから作る</b><span className="muted small">似たプロジェクトを探して、出図版のCADを新しい品番でコピーします</span></button>
+          </div>
           <p className="muted small">作ったあなたがこのプロジェクトの管理者になります。メンバーには「参照」か「編集」を付けます。</p>
           <div className="form-grid">
             {field('機種', '機種')}{field('コード', 'コード')}
@@ -208,7 +220,7 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
       <div className="page-title">
         <button type="button" className="btn sm ghost" onClick={back}>← 一覧</button>
         <h1>{pj['プロジェクト名']}</h1>
-        <span className="muted">{pj['機種']}・<span className="mono">{pj['コード']}</span>・<span className="mono">{pj['開始']} 〜 {pj['終了']}</span>・管理者 {userName(data, String(pj['管理者']))}{pj['雛形'] ? `・雛形 ${pj['雛形']}` : ''}</span>
+        <span className="muted">{pj['機種']}・<span className="mono">{pj['コード']}</span>・<span className="mono">{pj['開始']} 〜 {pj['終了']}</span>・管理者 {userName(data, String(pj['管理者']))}{pj['雛形'] ? `・雛形 ${pj['雛形']}` : ''}{pj['コピー元'] ? `・コピー元 ${projectOf(data, String(pj['コピー元']))?.['機種'] ?? pj['コピー元']}（出図版）` : ''}</span>
         {projectPerm(pj, me.userId) === '管理者' ? (
           <select className="input sm" aria-label="現在のステータス" value={String(pj['現在のステータス'] ?? '')} onChange={(e) => { setData(setProjectStatus(data, id, e.target.value)); toast(`ステータスを「${e.target.value}」にしました`); }}>
             {!pj['現在のステータス'] && <option value="">—</option>}
@@ -236,10 +248,10 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
             ? <div className="empty-big"><p>まだCADデータがありません。</p>{edit && <p className="muted small">「ローカルPCからアップロード」でTOPアセンブリを選ぶと、子ファイルも一緒に登録されます。</p>}</div>
             : <div className="table-wrap tall">
               <table>
-                <thead><tr><th>ファイル名</th><th>品名</th><th>品番</th><th>CAD</th><th>版</th><th>状態</th><th>登録者</th></tr></thead>
+                <thead><tr><th>ファイル名</th><th>品名</th><th>品番</th><th>CAD</th><th>版</th><th>状態</th><th>登録者</th>{cads.some((c) => c['派生元']) && <th>派生元</th>}</tr></thead>
                 <tbody>
                   {cads.map((c) => (
-                    <tr key={String(c['ファイル名'])}><td className="ellipsis">{c['ファイル名']}</td><td>{c['品名']}</td><td className="mono">{c['品番']}</td><td><CadBadge cad={c['CAD']} /></td><td className="mono">{c['版']}</td><td><StatusPill s={c['状態']} /></td><td>{userName(data, String(c['登録者']))}</td></tr>
+                    <tr key={String(c['ファイル名'])}><td className="ellipsis">{c['ファイル名']}</td><td>{c['品名']}</td><td className="mono">{c['品番']}</td><td><CadBadge cad={c['CAD']} /></td><td className="mono">{c['版']}</td><td><StatusPill s={c['状態']} /></td><td>{userName(data, String(c['登録者']))}</td>{cads.some((x) => x['派生元']) && <td className="mono small ellipsis">{c['派生元'] || '—'}</td>}</tr>
                   ))}
                 </tbody>
               </table>

@@ -113,6 +113,51 @@ const fender750 = local750.find((r) => r.ファイル名 === 'FS750_FRONT_FENDER
 if (fender750) { fender750.材質 = 'ABS'; fender750.体積cm3 = 820; }
 const structure750 = structure.map((r) => ({ ...r, 親ファイル: to750(r.親ファイル), 子ファイル: to750(r.子ファイル) }));
 
+// 出図済みの過去プロジェクト（v1.1 §11.7）：出図版のCADデータ・構成・EBOM・noteを持ち、コピーの元になる。
+// FS-500（P-0003）と FS-150S（P-0005）は旧システムで管理していたため、PLMに出図版がない（コピー元にできない）
+const pastCad = [];
+const pastStructure = [];
+const pastEbom = [];
+const pastNotes = [];
+const pastEbomVer = [];
+for (const [pid, code, 出図日] of [['P-0004', 'FS600E', '2025-02-20'], ['P-0006', 'FS800R', '2025-11-20'], ['P-0007', 'FS450X', '2025-12-10']]) {
+  const pj = K.pastProjects.find((x) => x.プロジェクトID === pid);
+  const toP = (f) => (f && f.startsWith('FS_') ? f.replace(/^FS_/, `${code}_`) : f);
+  const top = toP('FS_FRONT_SUSPENSION.CATProduct');
+  pj.TOPアセンブリ = top;
+  pj.出図版 = 3;
+  for (const r of seen.values()) {
+    if (r.区分 === 'STD') continue;
+    pastCad.push({ ファイル名: toP(r.ファイル名), 品名: r.ファイル名 === 'FS_FRONT_SUSPENSION.CATProduct' ? `フロントサスペンション ${pj.機種} 総組` : r.品名, CAD: r.CAD, 区分: r.区分, 品番: String(r.品番).replace(/^FS-/, `${code}-`), 版: 3, 状態: '出図', フォルダ: pj.プロジェクト名, プロジェクト: pid, 共通部品: 0, 登録者: 'saburo', 登録日: 出図日 });
+  }
+  pastStructure.push(...structure.map((r) => ({ ...r, 親ファイル: toP(r.親ファイル), 子ファイル: toP(r.子ファイル) })));
+  // EBOM（出図版＝版3）。CADの構成から作り、手で足した品目も持つ
+  let n = 0;
+  const item = (f) => pastCad.find((x) => x.ファイル名 === f) ?? commonCad.find((x) => x.ファイル名 === f);
+  const walk = (file, parent, qty, path) => {
+    const it = item(file);
+    const id = `E${String(++n).padStart(4, '0')}`;
+    pastEbom.push({ 製品: top, 行ID: id, 親行ID: parent, 品番: it?.品番 ?? '', 品名: it?.品名 ?? file, 員数: qty, 手配区分: it?.区分 === 'STD' ? '購入' : '内製', 材質: it?.区分 === 'STD' ? (/ボルト|ナット|ピン/.test(it.品名) ? 'SCM435' : /Oリング|シール/.test(it.品名) ? 'NBR' : '') : '', 出所: 'CAD', CADファイル: file, 構成パス: `${path}/${file}`, 並び: n });
+    for (const c of pastStructure.filter((r) => r.親ファイル === file)) walk(c.子ファイル, id, c.員数, `${path}/${file}`);
+  };
+  walk(top, '', 1, '');
+  for (const [no, name, kind, mat] of [['9001', 'フォークオイル（G10）', '購入', ''], ['9002', '銘板ラベル', '購入', 'PET'], ['9003', '取扱説明書', '内製', '']]) {
+    n++; pastEbom.push({ 製品: top, 行ID: `E${String(n).padStart(4, '0')}`, 親行ID: 'E0001', 品番: `${code}-${no}`, 品名: name, 員数: 1, 手配区分: kind, 材質: mat, 出所: '手動', CADファイル: '', 構成パス: '', 並び: n });
+  }
+  pastEbomVer.push({ 製品: top, 版: 3, 作成者: 'taro', 作成日時: `${出図日} 17:00`, メモ: '出図版' });
+  // note（コピーするかどうかを選べる）
+  const nid = () => '';
+  const before = pastNotes.length;
+  pastNotes.push(
+    { ページID: nid(), プロジェクト: pid, 親ID: '', タイトル: `${pj.機種} 設計の要点`, 作成者: 'taro', 作成日時: `${pj.開始} 10:00`, 更新日時: `${出図日} 16:00`, ピン: 1, 色: 'yellow', アーカイブ: 0, 紐づけCAD: top, 共有: 'saburo:編集', 本文: `<h2>狙い</h2><p>${pj.プロジェクト名}の設計で決めたことのまとめ。</p><h2>要点</h2><ul><li>減衰の調整範囲は試験で決めた値を採用</li><li>アウターチューブの肉厚は強度試験の結果から決定</li></ul>` },
+    { ページID: nid(), プロジェクト: pid, 親ID: '', タイトル: 'DR指摘と対応のまとめ', 作成者: 'saburo', 作成日時: `${pj.開始} 11:00`, 更新日時: `${出図日} 15:00`, ピン: 0, 色: 'blue', アーカイブ: 0, 紐づけCAD: '', 共有: 'taro:編集', 本文: '<h2>DR1</h2><ul><li>ブラケットの締結ボルトを M8 から M10 へ（対応済み）</li></ul><h2>DR2</h2><ul><li>ダストシールの材質を見直し（対応済み）</li></ul>' },
+    { ページID: nid(), プロジェクト: pid, 親ID: '', タイトル: '試験で分かったこと', 作成者: 'saburo', 作成日時: `${出図日} 09:00`, 更新日時: `${出図日} 09:30`, ピン: 0, 色: 'green', アーカイブ: 0, 紐づけCAD: '', 共有: 'taro:参照', 本文: '<ul><li>15万回を超えるとダストシールのリップが摩耗する。シール材の選定に注意</li><li>低温（−20℃）で減衰力が約1割上がる</li></ul>' },
+    { ページID: nid(), プロジェクト: pid, 親ID: '', タイトル: '打合せメモ（メーカー）', 作成者: 'taro', 作成日時: `${pj.開始} 15:00`, 更新日時: `${pj.開始} 15:30`, ピン: 0, 色: '', アーカイブ: 0, 紐づけCAD: '', 共有: '', 本文: `<p>${pj.メーカー}との打合せ。この機種だけの取り決めが多いので、コピーするときは要確認。</p>` },
+  );
+  pastNotes.slice(before).forEach((x, i) => { x.ページID = `N-${String(101 + before + i).padStart(4, '0')}`; });
+}
+for (const pj of K.pastProjects) if (!pj.TOPアセンブリ) { pj.出図版 = ''; pj.備考 = '旧システムで管理していたため、PLMに出図版がありません'; }
+
 const users = [
   { ユーザID: 'saburo', 氏名: '設計 三郎', 部門: '設計一部', 権限セット: '一般設計者', 承認者フラグ: 0, 有効: 1 },
   { ユーザID: 'taro', 氏名: '設計 太郎', 部門: '設計一部', 権限セット: '設計責任者', 承認者フラグ: 1, 有効: 1 },
@@ -384,12 +429,13 @@ const ebomVersions = [
   { 製品: 'CV_CONVEYOR_UNIT.SLDASM', 版: 2, 作成者: 'taro', 作成日時: '2026-11-20 10:00', メモ: 'ベルト 600幅化・蛇行対策' },
 ];
 
+for (const v of pastEbomVer) info.push({ 項目: `EBOM版:${v.製品}`, 値: '3' }, { 項目: `EBOM作成:${v.製品}`, 値: `${v.作成日時} taro` });
 const wb = XLSX.utils.book_new();
 const add = (name, data) => XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), name);
 add('情報', info);
 add('ローカルPC', [...local, ...local750]);
-add('構成', [...structure, ...structure750, ...cvStructure]);
-add('CADデータ', [...cad, ...commonCad]);
+add('構成', [...structure, ...structure750, ...cvStructure, ...pastStructure]);
+add('CADデータ', [...cad, ...commonCad, ...pastCad]);
 add('履歴', history);
 add('ユーザ', users);
 add('承認ルート', routes);
@@ -397,7 +443,7 @@ add('承認依頼', requests);
 add('承認記録', []);
 add('版履歴', [...versions, ...commonCad.map((c) => ({ ファイル名: c.ファイル名, 版: 1, 区分: '承認済', 登録日: c.登録日, サイズKB: 40 }))]);
 add('CADマスタ', cadMaster);
-add('ノート', notes);
+add('ノート', [...notes, ...pastNotes]);
 add('コメント', comments);
 add('PJ_一覧', pjRows);
 add('PJ_設定', pjSet);
@@ -405,9 +451,9 @@ add('PJ_非稼働日', pjHol);
 add('PJ_項目マスタ', pjCats);
 add('PJ_ステータスマスタ', pjSts);
 add('PJ_紐づけ', pjLinks);
-add('EBOM', cvEbom);
-add('EBOM_版', ebomVersions);
-add('EBOM_版履歴', ebomHistory);
+add('EBOM', [...cvEbom, ...pastEbom]);
+add('EBOM_版', [...ebomVersions, ...pastEbomVer]);
+add('EBOM_版履歴', [...ebomHistory, ...pastEbom.map((r) => ({ ...r, 版: 3 }))]);
 add('PJ_雛形', tplRows);
 add('メーカー', makers);
 add('PJ_文書', pjDocs);
@@ -444,5 +490,5 @@ add('出力テンプレート', K.reportTemplates);
 add('スペック項目', K.specItems);
 add('PJ_スペック', K.pjSpecs);
 mkdirSync(new URL('../public/', import.meta.url), { recursive: true });
-writeFileSync(new URL('../public/PLM_Demo.xlsx', import.meta.url), XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
+writeFileSync(new URL('../public/PLM_Demo.xlsx', import.meta.url), XLSX.write(wb, { type: 'buffer', bookType: 'xlsx', compression: true }));
 console.log(`PLM_Demo.xlsx: ローカルPC ${local.length + local750.length} / 構成 ${structure.length + structure750.length} / CADデータ ${cad.length + commonCad.length}`);
