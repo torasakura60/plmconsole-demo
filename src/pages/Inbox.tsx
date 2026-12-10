@@ -2,6 +2,7 @@ import { lazy, Suspense, useState } from 'react';
 import { DEMO_REQUEST } from '../guide';
 import { approvalRecords, approve, cadOf, convertToStep, currentApprovers, FLOW_ROUTE, isCommon, openPurchase, projectPerm, requestSteps, sendBack, sheet, userName } from '../store';
 import { RequestDialog } from './Projects';
+import { RequestForm } from './Request';
 import type { ViewFormat } from '../viewer/Viewer';
 import { PageProps } from './types';
 import { CadBadge, StatusPill } from './Work';
@@ -47,7 +48,7 @@ export default function Inbox(props: PageProps) {
           <div className="tabs" role="tablist">
             <button type="button" role="tab" aria-selected={list === 'wait'} className={list === 'wait' ? 'on' : ''} onClick={() => setList('wait')}>承認待ち <span className="count">{waiting.length}</span></button>
             <button type="button" role="tab" aria-selected={list === 'done'} className={list === 'done' ? 'on' : ''} onClick={() => setList('done')}>処理済み <span className="count">{done.length}</span></button>
-            <button type="button" role="tab" aria-selected={list === 'apply'} className={list === 'apply' ? 'on' : hl('pj-request')} onClick={() => setList('apply')}>承認申請 <span className="count">{mine.length}</span></button>
+            <button type="button" role="tab" aria-selected={list === 'apply'} className={list === 'apply' ? 'on' : hl('pj-request')} onClick={() => { setList('apply'); setSel(''); }}>承認申請 <span className="count">{mine.length}</span></button>
           </div>
           {list === 'apply' && (
             <div className="apply-box">
@@ -63,6 +64,7 @@ export default function Inbox(props: PageProps) {
                   </div>
                 );
               })}
+              {sel && <button type="button" className="btn sm" onClick={() => setSel('')}>＋ データを選んで申請する</button>}
               <b className="small">自分の申請</b>
             </div>
           )}
@@ -86,7 +88,7 @@ export default function Inbox(props: PageProps) {
         </section>
 
         <section className="panel detail req-detail" aria-label="依頼の内容">
-          {!req ? <div className="muted empty">左の一覧から依頼を選ぶと、内容とビューワが開きます。</div> : (
+          {!req ? (list === 'apply' ? <RequestForm {...props} /> : <div className="muted empty">左の一覧から依頼を選ぶと、内容とビューワが開きます。</div>) : (
             detail(req)
           )}
         </section>

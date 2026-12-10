@@ -10,7 +10,6 @@ import { MyWork } from './pages/Kanban';
 import Inbox from './pages/Inbox';
 import Note from './pages/Note';
 import Project from './pages/Project';
-import Request from './pages/Request';
 import Search from './pages/Search';
 import Work from './pages/Work';
 import { PageProps } from './pages/types';
@@ -160,7 +159,6 @@ function Shell(p: { scenario: ScenarioDef; startPersona: PersonaId; data: DemoDa
             : current.id === 'scrap' ? <Scrap {...props} />
             : current.id === 'work' ? <Work {...props} />
             : current.id === 'search' ? <Search {...props} />
-            : current.id === 'request' ? <Request {...props} />
             : current.id === 'inbox' ? <Inbox {...props} />
             : current.id === 'users' ? <Users {...props} />
             : current.id === 'wf' ? <Wf {...props} />

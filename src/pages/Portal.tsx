@@ -17,7 +17,7 @@ export default function Portal({ data, me, go }: PageProps) {
   const scraps = sheet(data, 'スクラップ').filter((s) => noteAccess(s, me.userId) && Number(s['アーカイブ']) !== 1)
     .sort((a, b) => Number(b['ピン']) - Number(a['ピン']) || String(b['作成日時']).localeCompare(String(a['作成日時']))).slice(0, 6);
   const hasInbox = canOpen(me, 'inbox');
-  const hasRequest = canOpen(me, 'request');
+  const hasRequest = canOpen(me, 'inbox');
   const openNote = (id: unknown) => { openNoteLater(String(id)); go('note'); };
   // 試作管理係・試験部には note とスクラップを出さない（v1.1）
   const hasNote = canOpen(me, 'note');
@@ -35,7 +35,7 @@ export default function Portal({ data, me, go }: PageProps) {
               : waiting.slice(0, 5).map((r) => <ReqLine key={String(r['依頼ID'])} data={data} r={r} onClick={hasInbox ? () => go('inbox') : undefined} />)}
             <b className="small">自分が出した依頼</b>
             {mine.length === 0 ? <p className="muted small">まだ依頼を出していません。</p>
-              : mine.map((r) => <ReqLine key={String(r['依頼ID'])} data={data} r={r} onClick={hasRequest ? () => go('request') : undefined} />)}
+              : mine.map((r) => <ReqLine key={String(r['依頼ID'])} data={data} r={r} onClick={hasRequest ? () => go('inbox') : undefined} />)}
           </div>
         </section>
 
