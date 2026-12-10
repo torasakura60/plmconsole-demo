@@ -5,11 +5,11 @@ import { COMMON_ROUTE, isCommon, makerName, PurchaseInfo, purchaseOf, requestCom
 import { PageProps } from './types';
 import { CadBadge, StatusPill } from './Work';
 
-export default function Common({ data, setData, me, toast }: PageProps) {
+export default function Common({ data, setData, me, toast, initialView = 'all' }: PageProps & { initialView?: 'all' | 'buy' }) {
   const [q, setQ] = useState('');
   const [sel, setSel] = useState('');
   const [dialog, setDialog] = useState<'new' | 'change' | null>(null);
-  const [view, setView] = useState<'all' | 'buy'>('all');
+  const [view, setView] = useState<'all' | 'buy'>(initialView);
   const [maker, setMaker] = useState('');
   const makers = sheet(data, 'メーカー');
   const buyRows = useMemo(() => {

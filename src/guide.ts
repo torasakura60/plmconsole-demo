@@ -20,7 +20,7 @@ export type GuideStep = {
 /** 見本として最初から入っているプロジェクト。開発フローで作るのはこれ以外 */
 const SAMPLE_PROJECTS = new Set(['P-0001', 'P-0002']);
 /** 開発フローで設計責任者が作ったプロジェクト（いちばん新しいもの） */
-export const flowProject = (d: DemoData) => sheet(d, 'プロジェクト').filter((p) => !SAMPLE_PROJECTS.has(String(p['プロジェクトID'])) && p['管理者'] === 'taro').slice(-1)[0];
+export const flowProject = (d: DemoData) => sheet(d, 'プロジェクト').filter((p) => !SAMPLE_PROJECTS.has(String(p['プロジェクトID'])) && p['管理者'] === 'taro' && p['状態'] !== '完了').slice(-1)[0];
 export const flowProjectId = (d: DemoData) => String(flowProject(d)?.['プロジェクトID'] ?? '');
 const flowTop = (d: DemoData) => String(flowProject(d)?.['TOPアセンブリ'] ?? '');
 const uploaded = (d: DemoData) => { const p = flowProject(d); const top = flowTop(d); return !!p && !!top && cadOf(d, top)?.['プロジェクト'] === p['プロジェクトID']; };
@@ -44,7 +44,7 @@ const later = (who: PersonaId, title: string): GuideStep => ({ title, who, hint:
 
 const flowSteps: GuideStep[] = [
   {
-    title: 'プロジェクトを作成（雛形・権限・Teams）', who: 'lead', page: 'projects', target: 'pj-new',
+    title: 'プロジェクトを作成（雛形・権限）', who: 'lead', page: 'projects', target: 'pj-new',
     hint: '設計責任者として「＋ 新規プロジェクト」を押します。機種 FS-750 の見本が入っています。スケジュール雛形（小型・中型・大型・EU向け・アジア向け）を選ぶと、マイルストーンの日程が自動で入ります。メンバーの権限とTeamsのチャネルも選んで「作成」します。ドキュメントのフォルダ、note・スクラップの置き場もできます。',
     done: (d) => !!flowProject(d),
   },

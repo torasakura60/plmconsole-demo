@@ -122,8 +122,8 @@ export function ProjectTrials(props: PageProps & { pid: string }) {
   const [pdf, setPdf] = useState<{ test: Row; tpl: ReportTemplate } | null>(null);
   const [vendor, setVendor] = useState(VENDORS[0]);
   const role = String(sheet(data, 'ユーザ').find((u) => u['ユーザID'] === me.userId)?.['権限セット'] ?? '');
-  const isBuyer = role === '購買担当者';
-  const isTester = role === '試験担当者';
+  const isBuyer = role === '試作管理係';
+  const isTester = role === '試験部担当';
   const pj = projectOf(data, pid);
   const perm = projectPerm(pj, me.userId);
   const isDesigner = perm === '管理者' || perm === '編集';

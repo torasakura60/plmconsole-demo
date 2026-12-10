@@ -3,6 +3,7 @@ import { DemoData, Row } from '../data';
 import { openNoteLater, openScrapLater } from '../nav';
 import { cadOf, currentApprovers, noteAccess, requestSteps, sheet, userName } from '../store';
 import { PageProps } from './types';
+import { canOpen } from '../scenarios';
 
 const recent = (rows: Row[], key: string) => rows.slice().sort((a, b) => String(b[key]).localeCompare(String(a[key])));
 
@@ -15,13 +16,16 @@ export default function Portal({ data, me, go }: PageProps) {
   const recentNotes = recent(notes, '更新日時').slice(0, 5);
   const scraps = sheet(data, 'スクラップ').filter((s) => noteAccess(s, me.userId) && Number(s['アーカイブ']) !== 1)
     .sort((a, b) => Number(b['ピン']) - Number(a['ピン']) || String(b['作成日時']).localeCompare(String(a['作成日時']))).slice(0, 6);
-  const hasInbox = me.menu.some((m) => m.id === 'inbox');
-  const hasRequest = me.menu.some((m) => m.id === 'request');
+  const hasInbox = canOpen(me, 'inbox');
+  const hasRequest = canOpen(me, 'request');
   const openNote = (id: unknown) => { openNoteLater(String(id)); go('note'); };
+  // 試作管理係・試験部には note とスクラップを出さない（v1.1）
+  const hasNote = canOpen(me, 'note');
+  const hasScrap = canOpen(me, 'scrap');
 
   return (
     <div className="page">
-      <div className="page-title"><h1>ポータル</h1><span className="muted">{me.person}さんの承認依頼・note・スクラップ</span></div>
+      <div className="page-title"><h1>ポータル</h1><span className="muted">{me.person}さんの{hasNote ? '承認依頼・note・スクラップ' : '承認依頼'}</span></div>
       <div className="portal-grid">
         <section className="panel">
           <div className="panel-head"><b>承認依頼</b><span className="grow" />{hasInbox && <button type="button" className="btn sm ghost" onClick={() => go('inbox')}>承認待ちへ</button>}</div>
@@ -35,6 +39,7 @@ export default function Portal({ data, me, go }: PageProps) {
           </div>
         </section>
 
+        {hasNote && (
         <section className="panel">
           <div className="panel-head"><b>note</b><span className="grow" /><button type="button" className="btn sm ghost" onClick={() => go('note')}>noteへ</button></div>
           <div className="detail-body">
@@ -46,6 +51,8 @@ export default function Portal({ data, me, go }: PageProps) {
           </div>
         </section>
 
+        )}
+        {hasScrap && (
         <section className="panel">
           <div className="panel-head"><b>スクラップ</b><span className="grow" /><button type="button" className="btn sm ghost" onClick={() => go('scrap')}>スクラップへ</button></div>
           <div className="detail-body">
@@ -58,6 +65,7 @@ export default function Portal({ data, me, go }: PageProps) {
               ))}
           </div>
         </section>
+        )}
       </div>
     </div>
   );

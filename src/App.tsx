@@ -13,35 +13,26 @@ import Request from './pages/Request';
 import Search from './pages/Search';
 import Work from './pages/Work';
 import { PageProps } from './pages/types';
-import { DemoData, downloadDemoData, loadDemoData, readDemoFile } from './data';
+import { DemoData, loadDemoData } from './data';
 import { Icon } from './Icon';
-import { PERSONAS, Persona, PersonaId, personaOf, SCENARIOS, ScenarioDef, ScenarioId } from './scenarios';
-
-type Mode = 'keep' | 'reset';
+import { canOpen, pagesOf, Persona, PersonaId, personaOf, SCENARIOS, ScenarioDef, ScenarioId } from './scenarios';
 
 export default function App() {
   const [data, setData] = useState<DemoData | null>(null);
   const [error, setError] = useState('');
-  const [mode, setMode] = useState<Mode>('reset');
   const [run, setRun] = useState<{ scenario: ScenarioId; persona: PersonaId } | null>(null);
-  const [loadedFrom, setLoadedFrom] = useState('初期データ');
 
   const reload = () => {
     setError('');
-    loadDemoData().then((d) => { setData(d); setLoadedFrom('初期データ'); }).catch((e) => setError(String(e.message ?? e)));
+    loadDemoData().then((d) => setData(d)).catch((e) => setError(String(e.message ?? e)));
   };
   useEffect(reload, []);
 
-  const openFile = async (file: File) => {
-    try { setData(await readDemoFile(file)); setLoadedFrom(file.name); setError(''); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-  };
-
   const scenario = SCENARIOS.find((s) => s.id === run?.scenario);
   if (scenario && run && data) {
-    return <Shell key={scenario.id} scenario={scenario} startPersona={run.persona} data={data} setData={setData} mode={mode} onExit={() => setRun(null)} onReset={reload} />;
+    return <Shell key={scenario.id} scenario={scenario} startPersona={run.persona} data={data} setData={setData} onExit={() => setRun(null)} onReset={reload} />;
   }
-  return <Home data={data} error={error} mode={mode} setMode={setMode} loadedFrom={loadedFrom} onOpenFile={openFile} onStart={(scenario, persona) => setRun({ scenario, persona })} onReset={reload} />;
+  return <Home data={data} error={error} onStart={(scenario, persona) => setRun({ scenario, persona })} />;
 }
 
 function Brand() {
@@ -49,10 +40,8 @@ function Brand() {
 }
 
 function Home(p: {
-  data: DemoData | null; error: string; mode: Mode; setMode: (m: Mode) => void; loadedFrom: string;
-  onOpenFile: (f: File) => void; onStart: (s: ScenarioId, p: PersonaId) => void; onReset: () => void;
+  data: DemoData | null; error: string; onStart: (s: ScenarioId, p: PersonaId) => void;
 }) {
-  const fileRef = useRef<HTMLInputElement>(null);
   const [freeAs, setFreeAs] = useState<PersonaId>('designer');
   return (
     <div className="home">
@@ -65,31 +54,10 @@ function Home(p: {
         <section className="hero">
           <p className="eyebrow">CADデータ管理の操作デモ</p>
           <h1>プロジェクトの立ち上げから出図まで、ブラウザで操作して確かめる</h1>
-          <p className="lead">題材はバイクのフロントサスペンション。「開発フロー」では設計責任者・設計担当者・購買・試験の担当を切り替えながら、新しい機種の開発を1サイクル通して操作します。次に押す場所が光るので、順に操作するだけで流れを体験できます。</p>
+          <p className="lead">題材はバイクのフロントサスペンション。「開発フロー」では設計責任者・設計担当者・試作管理係・試験部を切り替えながら、新しい機種の開発を1サイクル通して操作します。次に押す場所が光るので、順に操作するだけで流れを体験できます。</p>
         </section>
 
-        <section className="keep-panel" aria-label="操作内容の扱い">
-          <div className="keep-row">
-            <div className="keep-text">
-              <b>操作した内容</b>
-              <span>{p.mode === 'keep' ? '画面の右上から、操作後のデータをExcelでダウンロードできます。次回はそのExcelを読み込んで続きから操作できます。' : 'シナリオを選び直すか「リセット」を押すと、最初の状態に戻ります。'}</span>
-            </div>
-            <div className="toggle" role="radiogroup" aria-label="操作した内容">
-              <button type="button" role="radio" aria-checked={p.mode === 'reset'} className={p.mode === 'reset' ? 'on' : ''} onClick={() => p.setMode('reset')}>初期状態に戻す</button>
-              <button type="button" role="radio" aria-checked={p.mode === 'keep'} className={p.mode === 'keep' ? 'on' : ''} onClick={() => p.setMode('keep')}>Excelで残す</button>
-            </div>
-          </div>
-          {p.mode === 'keep' && (
-            <div className="keep-row sub">
-              <span className="muted">いま使っているデータ：<b>{p.loadedFrom}</b></span>
-              <span className="grow" />
-              <input ref={fileRef} type="file" accept=".xlsx" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) p.onOpenFile(f); e.target.value = ''; }} />
-              <button type="button" className="btn" onClick={() => fileRef.current?.click()}>保存したExcelを読み込む</button>
-              <button type="button" className="btn ghost" onClick={p.onReset}>初期データに戻す</button>
-            </div>
-          )}
-          {p.error && <p className="error" role="alert">{p.error}</p>}
-        </section>
+        {p.error && <p className="error" role="alert">{p.error}</p>}
 
         <section className="cards">
           {SCENARIOS.map((s) => (
@@ -122,13 +90,13 @@ function Home(p: {
           ))}
         </section>
 
-        <p className="muted small">2つのシナリオはデータを共有します。開発フローで作ったプロジェクトは、フリー操作でも続きを触れます。</p>
+        <p className="muted small">2つのシナリオはデータを共有します。開発フローで作ったプロジェクトは、フリー操作でも続きを触れます。操作した内容は残りません。ページを開き直すと最初の状態に戻ります。</p>
       </main>
     </div>
   );
 }
 
-function Shell(p: { scenario: ScenarioDef; startPersona: PersonaId; data: DemoData; setData: (d: DemoData) => void; mode: Mode; onExit: () => void; onReset: () => void }) {
+function Shell(p: { scenario: ScenarioDef; startPersona: PersonaId; data: DemoData; setData: (d: DemoData) => void; onExit: () => void; onReset: () => void }) {
   const sc = p.scenario;
   const [pid, setPid] = useState<PersonaId>(p.startPersona);
   const s: Persona = personaOf(pid);
@@ -138,7 +106,7 @@ function Shell(p: { scenario: ScenarioDef; startPersona: PersonaId; data: DemoDa
   const [ui, setUi] = useState<Set<string>>(() => new Set());
   const mark = (e: string) => setUi((u) => (u.has(e) ? u : new Set(u).add(e)));
   const timer = useRef<number>();
-  const current = s.menu.find((m) => m.id === page) ?? s.menu[0];
+  const current = pagesOf(s).find((m) => m.id === page) ?? s.menu[0];
   const me = p.data['ユーザ']?.find((u) => u['ユーザID'] === s.userId);
   const guide = currentStep(sc.id, p.data, ui);
   const mine = !!guide.step && guide.step.who === pid;
@@ -151,7 +119,7 @@ function Shell(p: { scenario: ScenarioDef; startPersona: PersonaId; data: DemoDa
     const np = personaOf(next);
     setPid(next);
     const want = guide.step && guide.step.who === next ? guide.page : page;
-    setPage(np.menu.some((m) => m.id === want) ? want : 'portal');
+    setPage(canOpen(np, want) ? want : 'portal');
     toast(`${np.person}（${np.title}）に切り替えました`);
   };
 
@@ -170,9 +138,6 @@ function Shell(p: { scenario: ScenarioDef; startPersona: PersonaId; data: DemoDa
           </select>
           <span className="muted-on-dark">{me?.['部門'] ?? s.dept}</span>
         </label>
-        {p.mode === 'keep' && (
-          <button type="button" className="btn dark" onClick={() => downloadDemoData(p.data)}><Icon name="download" size={16} />Excelでダウンロード</button>
-        )}
         <button type="button" className="btn dark" onClick={p.onExit}>シナリオを変える</button>
         <button type="button" className="btn dark" onClick={() => { p.onReset(); setPage('portal'); setUi(new Set()); setPid(p.startPersona); }}><Icon name="reset" size={16} />リセット</button>
       </header>
@@ -202,6 +167,7 @@ function Shell(p: { scenario: ScenarioDef; startPersona: PersonaId; data: DemoDa
             : current.id === 'members' ? <ProjectMembers {...props} />
             : current.id === 'projects' ? <Projects {...props} />
             : current.id === 'common' ? <Common {...props} />
+            : current.id === 'purchase' ? <Common key="buy" {...props} initialView="buy" />
             : current.id === 'cadMaster' ? <CadMaster {...props} />
             : current.id === 'note' ? <Note {...props} />
             : current.id === 'project' ? <Project {...props} />
@@ -219,7 +185,7 @@ function Placeholder({ title, stage }: { title: string; stage: number }) {
   return (
     <div className="page">
       <h1>{title}</h1>
-      <div className="placeholder">この画面は段階{stage}で作ります。</div>
+      <div className="placeholder">{stage ? `この画面はパート${'①②③④⑤'[stage - 1]}で作ります。` : 'この画面は準備中です。'}</div>
     </div>
   );
 }
