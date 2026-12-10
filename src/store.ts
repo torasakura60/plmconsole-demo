@@ -52,12 +52,13 @@ function addVersion(d: DemoData, file: string, ver: number, kb: number) {
 
 export const isCommon = (c: Row | undefined) => Number(c?.['共通部品'] ?? 0) === 1;
 
-export type UploadItem = { file: string; item: Row | undefined; state: '新規' | '共通部品（参照）' | '登録済み' };
+export type UploadItem = { file: string; item: Row | undefined; state: '新規' | '共通部品（参照）' | '登録済み' | '更新' };
 /** アップロード対象：アセンブリの子もすべて。共通部品と登録済みのファイルは登録し直さない */
 export function uploadPlan(d: DemoData, top: string): UploadItem[] {
   return descendants(d, top).map((file) => {
     const c = cadOf(d, file);
-    return { file, item: c ?? localOf(d, file), state: !c ? '新規' : isCommon(c) ? '共通部品（参照）' : '登録済み' };
+    const edited = Number(localOf(d, file)?.['編集済'] ?? 0) === 1;
+    return { file, item: c ?? localOf(d, file), state: !c ? '新規' : isCommon(c) ? '共通部品（参照）' : edited ? '更新' : '登録済み' };
   });
 }
 
@@ -70,7 +71,7 @@ export function registerAssembly(src: DemoData, top: string, user: string, keepA
   for (const f of files) {
     const l = localOf(d, f);
     if (!l) continue;
-    d['CADデータ'].push({ ファイル名: f, 品名: l['品名'], CAD: l['CAD'], 区分: l['区分'], 品番: l['品番'], 版: 1, 状態: '登録済', フォルダ: String(pj?.['プロジェクト名'] ?? ''), プロジェクト: projectId, 共通部品: 0, 登録者: user, 登録日: t.slice(0, 10) });
+    d['CADデータ'].push({ ファイル名: f, 品名: l['品名'], CAD: l['CAD'], 区分: l['区分'], 品番: l['品番'], 版: 1, 状態: '登録済', フォルダ: String(pj?.['プロジェクト名'] ?? ''), プロジェクト: projectId, 共通部品: 0, 登録者: user, 登録日: t.slice(0, 10), 材質: l['材質'] ?? '', 体積cm3: l['体積cm3'] ?? '' });
     history(d, f, 1, '新規チェックイン', user);
     addVersion(d, f, 1, Number(l['サイズKB'] ?? 0));
     if (keepAsReference) d['取出'] = [...sheet(d, '取出'), { ファイル名: f, 版: 1, 取出方法: '参照取出', 取出者: user, 取出日時: t, 同期: '未判定' }];
@@ -83,8 +84,11 @@ export function registerAssembly(src: DemoData, top: string, user: string, keepA
 export function uploadToProject(src: DemoData, projectId: string, top: string, user: string): DemoData {
   const d = registerAssembly(src, top, user, false, projectId);
   const pj = projectOf(d, projectId);
-  if (pj) pj['TOPアセンブリ'] = top;
-  return sheet(d, 'EBOM').some((r) => r['製品'] === top) ? d : buildEbom(d, top, user);
+  if (pj) { pj['TOPアセンブリ'] = top; if (!pj['現在のステータス'] || pj['現在のステータス'] === '準備中') pj['現在のステータス'] = 'DR1前'; }
+  if (sheet(d, 'EBOM').some((r) => r['製品'] === top)) return d;
+  const e = buildEbom(d, top, user);
+  snapshotEbom(e, top, 1, user, 'CADの初回登録');
+  return e;
 }
 
 export function checkout(src: DemoData, file: string, user: string): DemoData {
@@ -378,7 +382,7 @@ export function buildEbom(src: DemoData, top: string, user: string): DemoData {
     const it = itemOf(d, file);
     const id = `E${String(++n).padStart(4, '0')}`;
     const kind = String(it?.['区分'] ?? '');
-    rows.push({ 製品: top, 行ID: id, 親行ID: parent, 品番: it?.['品番'] ?? '', 品名: it?.['品名'] ?? file, 員数: qty, 手配区分: procurement(kind), 材質: guessMaterial(String(it?.['品名'] ?? ''), kind), 出所: 'CAD', CADファイル: file, 構成パス: `${path}/${file}`, 並び: n });
+    rows.push({ 製品: top, 行ID: id, 親行ID: parent, 品番: it?.['品番'] ?? '', 品名: it?.['品名'] ?? file, 員数: qty, 手配区分: procurement(kind), 材質: String(it?.['材質'] ?? '') || guessMaterial(String(it?.['品名'] ?? ''), kind), 出所: 'CAD', CADファイル: file, 構成パス: `${path}/${file}`, 並び: n });
     for (const c of children(d, file)) walk(String(c['子ファイル']), id, Number(c['員数']) || 1, `${path}/${file}`);
   };
   walk(top, '', 1, '');
@@ -440,14 +444,16 @@ export function visibleProjects(d: DemoData, user: string) {
 }
 export const projectName = (d: DemoData, id: unknown) => String(projectOf(d, String(id ?? ''))?.['プロジェクト名'] ?? '');
 
-export type ProjectForm = { 機種: string; コード: string; プロジェクト名: string; 開始: string; 終了: string };
+export type ProjectForm = { 機種: string; コード: string; プロジェクト名: string; 開始: string; 終了: string; 雛形?: string };
 /** 新規プロジェクト：誰でも作れる。作った人がそのプロジェクトの管理者になる */
 export function createProject(src: DemoData, f: ProjectForm, members: Member[], user: string, teams: { team: string; channel: string } = { team: '', channel: '' }): { data: DemoData; id: string } {
   const d = clone(src);
   const max = Math.max(0, ...sheet(d, 'プロジェクト').map((p) => Number(String(p['プロジェクトID']).replace(/\D/g, '')) || 0));
   const id = `P-${String(max + 1).padStart(4, '0')}`;
   const list: Member[] = [{ user, perm: '管理者' }, ...members.filter((m) => m.user !== user)];
-  d['プロジェクト'] = [...sheet(d, 'プロジェクト'), { プロジェクトID: id, ...f, 管理者: user, メンバー: formatMembers(list), TOPアセンブリ: '', TeamsチームID: teams.team, TeamsチャネルID: teams.channel, 状態: '進行中', 作成日時: now() }];
+  d['プロジェクト'] = [...sheet(d, 'プロジェクト'), { プロジェクトID: id, ...f, 雛形: f.雛形 ?? '', 管理者: user, メンバー: formatMembers(list), TOPアセンブリ: '', TeamsチームID: teams.team, TeamsチャネルID: teams.channel, 現在のステータス: '準備中', 状態: '進行中', 作成日時: now() }];
+  // スケジュール雛形から日程の行を作る（v1.0）
+  if (f.雛形) d['PJ_一覧'] = [...sheet(d, 'PJ_一覧'), ...templateSchedule(d, f.雛形, f.開始, f.プロジェクト名).map((r) => ({ プロジェクトID: id, ...r }))];
   // ドキュメントのひな形フォルダ（v0.9.3）
   for (const name of DEFAULT_DOC_FOLDERS) addDocFolderTo(d, id, name, user);
   return { data: d, id };
@@ -562,7 +568,7 @@ export function scrapToNote(src: DemoData, scrapId: string, user: string): { dat
 
 
 // ---- プロジェクトのEBOMの詳細（段階7）：CADから取り込んだマテリアル情報。デモはファイル名から決まった値を作る ----
-const DENSITY: Record<string, number> = { 'A6061-T6': 2.7, S45C: 7.85, SCM435: 7.85, 'SWOSC-V': 7.85, NBR: 1.0, 'PTFE複合材': 2.2, SS400: 7.85, STKM13A: 7.85, SPCC: 7.85, FC200: 7.2, ウレタン: 1.2, POM: 1.41 };
+const DENSITY: Record<string, number> = { 'A6061-T6': 2.7, S45C: 7.85, SCM435: 7.85, 'SWOSC-V': 7.85, NBR: 1.0, 'PTFE複合材': 2.2, SS400: 7.85, STKM13A: 7.85, SPCC: 7.85, FC200: 7.2, ウレタン: 1.2, POM: 1.41, ABS: 1.05, 'PP（タルク入り）': 1.04, 'ゴム（EPDM）': 1.3 };
 const FINISH: Record<string, string> = { 'A6061-T6': '硬質アルマイト', S45C: '無電解ニッケルめっき', SCM435: '三価クロメート', 'SWOSC-V': 'ショットピーニング＋塗装', SS400: 'メラミン焼付塗装', STKM13A: '硬質クロムめっき', SPCC: '粉体塗装', FC200: '塗装（メーカー標準）' };
 export type CadMaterial = { 材質: string; 密度: number | null; 体積cm3: number | null; 質量g: number; 表面処理: string; 単位: string; 子の数: number; CAD: string; 版: unknown };
 export function cadMaterial(d: DemoData, file: string): CadMaterial | null {
@@ -627,4 +633,231 @@ export function teamsPostToScrap(src: DemoData, postId: string, pid: string, use
   const s = sheet(r.data, 'スクラップ').find((x) => x['スクラップID'] === r.id);
   if (s) { s['プロジェクト'] = pid; s['元投稿ID'] = postId; }
   return r;
+}
+
+
+// ---- 開発フロー（v1.0 §11.5・F15） ----
+
+/** プロジェクトの「現在のステータス」 */
+export const PROJECT_STATUSES = ['準備中', 'DR1前', '試作出図済', '試験', '最終レビュー', '出図'];
+export function setProjectStatus(src: DemoData, pid: string, status: string): DemoData {
+  const d = clone(src);
+  const p = projectOf(d, pid);
+  if (p) p['現在のステータス'] = status;
+  return d;
+}
+
+/** スケジュール雛形（小型・中型・大型・EU向け・アジア向け） */
+export const templateNames = (d: DemoData) => [...new Set(sheet(d, 'PJ_雛形').map((r) => String(r['雛形'])))];
+const addDays = (iso: string, n: number) => { const t = new Date(`${iso}T00:00:00`); t.setDate(t.getDate() + n); return t; };
+const isoOf = (t: Date) => `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+/** 土日にかかったら月曜へ */
+const weekday = (t: Date) => { while (t.getDay() === 0 || t.getDay() === 6) t.setDate(t.getDate() + 1); return t; };
+export type TemplateBar = { 並び: number; 行: string; 担当: string; 項目: string; ラベル: string; 開始日: string; 終了日: string; 先行: number | ''; 区分: string };
+/** 雛形の各バーの日付を、開始日から順に決める（先行のバーが終わった次の稼働日から） */
+export function templateBars(d: DemoData, name: string, start: string): TemplateBar[] {
+  const rows = sheet(d, 'PJ_雛形').filter((r) => r['雛形'] === name).sort((a, b) => Number(a['並び']) - Number(b['並び']));
+  const end = new Map<number, Date>();
+  const out: TemplateBar[] = [];
+  for (const r of rows) {
+    const pred = Number(r['先行']) || 0;
+    const s = weekday(pred && end.has(pred) ? addDays(isoOf(end.get(pred)!), 1) : new Date(`${start}T00:00:00`));
+    const e = weekday(addDays(isoOf(s), Math.max(1, Number(r['日数']) || 1) - 1));
+    end.set(Number(r['並び']), e);
+    out.push({ 並び: Number(r['並び']), 行: String(r['行']), 担当: String(r['担当']), 項目: String(r['項目']), ラベル: String(r['ラベル']), 開始日: isoOf(s), 終了日: isoOf(e), 先行: pred || '', 区分: String(r['区分'] ?? '') });
+  }
+  return out;
+}
+/** 雛形からスケジュールボードの行（一覧シートの形）を作る。項目IDはほかのプロジェクトと重ならない番号にする */
+export function templateSchedule(d: DemoData, name: string, start: string, title: string): Row[] {
+  const bars = templateBars(d, name, start);
+  const code = String(sheet(d, 'PJ_設定').find((r) => r['項目'] === '認識コード')?.['値'] ?? 'FSP');
+  let max = Math.max(0, ...sheet(d, 'PJ_一覧').map((r) => Number(String(r['項目ID'] ?? '').replace(/^\D+-?/, '')) || 0));
+  const ids = new Map<number, string>();
+  for (const b of bars) ids.set(b.並び, `${code}-${String(++max).padStart(2, '0')}`);
+  const rowIds = new Map<string, string>();
+  for (const b of bars) if (!rowIds.has(b.行)) rowIds.set(b.行, `R${rowIds.size + 2}`);
+  const rows: Row[] = [{ スケジュールID: 'R1', 親スケジュールID: '', 種別: '見出し', 担当: '', 対象名: title, Status: '' }];
+  for (const b of bars) rows.push({ スケジュールID: rowIds.get(b.行)!, 親スケジュールID: 'R1', 種別: '通常', 担当: b.担当, 対象名: b.行, Status: '未着手', 項目ID: ids.get(b.並び)!, 項目: b.項目, ラベル: b.ラベル, 開始日: b.開始日, 終了日: b.終了日, 先行項目ID: b.先行 ? ids.get(b.先行) ?? '' : '', ずらし日数: b.先行 ? 1 : '', 備考: b.区分 === '追加' ? '雛形で追加' : '' });
+  return rows;
+}
+
+/** EBOMの版：版ごとに行を丸ごと残す（EBOM_版履歴）。版の一覧は EBOM_版 */
+function snapshotEbom(d: DemoData, top: string, ver: number, user: string, memo: string) {
+  d['EBOM_版履歴'] = [...sheet(d, 'EBOM_版履歴').filter((r) => !(r['製品'] === top && Number(r['版']) === ver)), ...sheet(d, 'EBOM').filter((r) => r['製品'] === top).map((r) => ({ ...r, 版: ver }))];
+  d['EBOM_版'] = [...sheet(d, 'EBOM_版').filter((r) => !(r['製品'] === top && Number(r['版']) === ver)), { 製品: top, 版: ver, 作成者: user, 作成日時: now(), メモ: memo }];
+  setInfo(d, `EBOM版:${top}`, String(ver));
+}
+export const ebomVersions = (d: DemoData, top: string) => sheet(d, 'EBOM_版').filter((r) => r['製品'] === top).sort((a, b) => Number(a['版']) - Number(b['版']));
+export const ebomAt = (d: DemoData, top: string, ver: number) => sheet(d, 'EBOM_版履歴').filter((r) => r['製品'] === top && Number(r['版']) === ver);
+
+export type DiffKind = '追加' | '削除' | '変更' | '';
+export type DiffRow = { key: string; depth: number; kind: DiffKind; a?: Row; b?: Row; changed: string[] };
+const DIFF_COLS = ['品番', '品名', '員数', '手配区分', '材質'];
+/** 2つの版のEBOMを比べる。CADの行は構成パス、手動の行は品番で突き合わせる。並びは新しい版の順で、消えた行は元の親の下に入れる */
+export function diffEbom(a: Row[], b: Row[]): DiffRow[] {
+  const keyOf = (r: Row) => (r['出所'] === 'CAD' && r['構成パス'] ? `C:${r['構成パス']}` : `M:${r['品番'] || r['品名']}`);
+  const depthOf = (r: Row, rows: Row[]) => { let n = 0; let p = r; const byId = new Map(rows.map((x) => [String(x['行ID']), x])); while (p && p['親行ID'] && byId.has(String(p['親行ID']))) { n++; p = byId.get(String(p['親行ID']))!; } return n; };
+  const am = new Map(a.map((r) => [keyOf(r), r]));
+  const bm = new Map(b.map((r) => [keyOf(r), r]));
+  const order = (rows: Row[]) => {
+    // ツリーの順（親の直後に子）
+    const kids = new Map<string, Row[]>();
+    for (const r of rows) { const k = String(r['親行ID'] ?? ''); kids.set(k, [...(kids.get(k) ?? []), r]); }
+    for (const v of kids.values()) v.sort((x, y) => Number(x['並び']) - Number(y['並び']));
+    const out: Row[] = [];
+    const walk = (pid: string) => { for (const r of kids.get(pid) ?? []) { out.push(r); walk(String(r['行ID'])); } };
+    walk('');
+    return out;
+  };
+  const out: DiffRow[] = [];
+  const placed = new Set<string>();
+  const removedUnder = new Map<string, Row[]>(); // 親のキー → 消えた行
+  const aById = new Map(a.map((r) => [String(r['行ID']), r]));
+  for (const r of order(a)) {
+    const k = keyOf(r);
+    if (bm.has(k)) continue;
+    const parent = aById.get(String(r['親行ID'] ?? ''));
+    const pk = parent ? keyOf(parent) : '';
+    removedUnder.set(pk, [...(removedUnder.get(pk) ?? []), r]);
+  }
+  const emitRemoved = (pk: string, depth: number) => {
+    for (const r of removedUnder.get(pk) ?? []) {
+      const k = keyOf(r);
+      if (placed.has(k)) continue;
+      placed.add(k);
+      out.push({ key: k, depth, kind: '削除', a: r, changed: [] });
+      emitRemoved(k, depth + 1);
+    }
+  };
+  for (const r of order(b)) {
+    const k = keyOf(r);
+    const old = am.get(k);
+    const changed = old ? DIFF_COLS.filter((c) => String(old[c] ?? '') !== String(r[c] ?? '')) : [];
+    out.push({ key: k, depth: depthOf(r, b), kind: !old ? '追加' : changed.length ? '変更' : '', a: old, b: r, changed });
+    placed.add(k);
+    emitRemoved(k, depthOf(r, b) + 1);
+  }
+  emitRemoved('', 1);
+  return out;
+}
+
+/** デモ：設計担当者がCADで設計を変えた状態にする（部品の追加・削除・員数と材質の変更） */
+export const REVISE_TOP = 'FS750_FRONT_SUSPENSION.CATProduct';
+const REVISE = {
+  asm: 'FS750_FENDER_ASSY.SLDASM',
+  add: { ファイル名: 'FS750_FENDER_STIFFENER.SLDPRT', 品名: 'フェンダ補強プレート', CAD: 'SOLIDWORKS', 区分: 'PART', 品番: 'FS750-5010', 材質: 'SPCC', 体積cm3: 36, サイズKB: 420 },
+  remove: 'FS750_FENDER_MUDGUARD.SLDPRT',
+  qty: { file: 'STD_BOLT_FLANGE_M6x12.CATPart', to: 6 },
+  material: { file: 'FS750_FRONT_FENDER.SLDPRT', to: 'PP（タルク入り）' },
+};
+export const isRevised = (d: DemoData) => !!localOf(d, REVISE.add.ファイル名);
+export function reviseDesign(src: DemoData, user: string): DemoData {
+  if (isRevised(src)) return src;
+  const d = clone(src);
+  const t = now();
+  d['ローカルPC'] = [...sheet(d, 'ローカルPC'), { ...REVISE.add, 更新日時: t, 所有者: user, 存在: 1, 編集済: 1 }];
+  d['構成'] = sheet(d, '構成').filter((r) => !(r['親ファイル'] === REVISE.asm && r['子ファイル'] === REVISE.remove));
+  d['構成'].push({ 親ファイル: REVISE.asm, 子ファイル: REVISE.add.ファイル名, 員数: 1, Lv: 2 });
+  const q = d['構成'].find((r) => r['親ファイル'] === REVISE.asm && r['子ファイル'] === REVISE.qty.file);
+  if (q) q['員数'] = REVISE.qty.to;
+  for (const f of [REVISE.asm, REVISE.material.file, REVISE_TOP]) { const l = localOf(d, f); if (l) { l['編集済'] = 1; l['更新日時'] = t; } }
+  const m = localOf(d, REVISE.material.file);
+  if (m) m['材質'] = REVISE.material.to;
+  return d;
+}
+/** ローカルで変わったファイル（登録済みで、PCの方が新しいもの） */
+export const changedLocal = (d: DemoData, top: string) => descendants(d, top).filter((f) => Number(localOf(d, f)?.['編集済'] ?? 0) === 1 && !!cadOf(d, f));
+/** 再登録：変わったファイルの版を上げ、新しいファイルは登録し、EBOMを作り直して次の版にする */
+export function reuploadToProject(src: DemoData, projectId: string, top: string, user: string): DemoData {
+  const changed = changedLocal(src, top);
+  let d = registerAssembly(src, top, user, false, projectId);
+  for (const f of changed) {
+    const c = cadOf(d, f); const l = localOf(d, f);
+    if (!c || !l) continue;
+    const ver = Number(c['版']) + 1;
+    c['版'] = ver; c['状態'] = '登録済'; c['材質'] = l['材質'] ?? c['材質'] ?? ''; c['体積cm3'] = l['体積cm3'] ?? c['体積cm3'] ?? '';
+    history(d, f, ver, '再登録（設計変更）', user);
+    addVersion(d, f, ver, Number(l['サイズKB'] ?? 0));
+  }
+  for (const f of descendants(d, top)) { const l = localOf(d, f); if (l) l['編集済'] = 0; }
+  const ver = Math.max(0, ...ebomVersions(d, top).map((r) => Number(r['版']))) + 1;
+  d = buildEbom(d, top, user);
+  snapshotEbom(d, top, ver, user, 'CADの再登録（設計変更）');
+  return d;
+}
+
+// ---- 開発フロー パート②：試作出図の承認 → STEP → 購買 → 試験 → PDF ----
+
+export const FLOW_ROUTE = '試作出図';
+/** 購買手配欄（v1.0）と、開発フローの試験の状況 */
+export const PURCHASE_STEPS = ['手配待ち', '購買手配中', '発注済', '納品済'];
+export const FLOW_TEST_STEPS = ['試験待ち', '試験中', '試験終了'];
+
+function addDocTo(d: DemoData, pid: string, folder: string, name: string, kind: string, html: string, user: string) {
+  addDocFolderTo(d, pid, folder, user);
+  const rows = sheet(d, 'PJ_文書');
+  const max = Math.max(0, ...rows.map((r) => Number(String(r['文書ID']).replace(/\D/g, '')) || 0));
+  const id = `D-${String(max + 1).padStart(4, '0')}`;
+  d['PJ_文書'] = [...rows, { 文書ID: id, プロジェクトID: pid, フォルダ: folder, 名前: name, 種類: kind, 更新者: user, 更新日: now().slice(0, 10), 内容: html }];
+  return id;
+}
+
+/** 設計承認のあと：TOPアセンブリをSTEPに変換して、ドキュメントの「試作・試験」に置く（デモは見本）。ステータスは試作出図済 */
+export function convertToStep(src: DemoData, reqId: string, user: string): DemoData {
+  const d = clone(src);
+  const req = sheet(d, '承認依頼').find((r) => r['依頼ID'] === reqId);
+  const c = req ? cadOf(d, String(req['ファイル名'])) : undefined;
+  if (!req || !c) return src;
+  const pid = String(c['プロジェクト'] ?? '');
+  const file = String(req['ファイル名']);
+  const stp = `${file.replace(/\.[^.]+$/, '')}_v${req['版']}.stp`;
+  const n = descendants(d, file).length;
+  addDocTo(d, pid, '試作・試験', stp, 'STEP',
+    `<h2>STEP変換の結果（見本）</h2><p>${esc(file)} 版${esc(req['版'])} を STEP AP242 に変換しました。購買担当がメーカーへ送るデータです。</p><ul><li>形式：STEP AP242（ISO 10303-242）</li><li>部品数：${n}（共通部品を含む）</li><li>単位：mm</li><li>変換元の承認依頼：${esc(reqId)}</li></ul><p>デモでは中身のない見本です。製品版は変換サーバーが作ります。</p>`, user);
+  req['STEP'] = stp;
+  history(d, file, Number(req['版']), `STEPに変換（${stp}）`, user);
+  const p = projectOf(d, pid);
+  if (p) p['現在のステータス'] = '試作出図済';
+  return d;
+}
+
+/** 購買承認（最終段）のあと：購買手配欄に「手配待ち」の行を作る */
+export function openPurchase(src: DemoData, reqId: string): DemoData {
+  const d = clone(src);
+  const req = sheet(d, '承認依頼').find((r) => r['依頼ID'] === reqId);
+  const c = req ? cadOf(d, String(req['ファイル名'])) : undefined;
+  if (!req || !c || sheet(d, 'PJ_試作').some((r) => r['依頼ID'] === reqId)) return src;
+  const rows = sheet(d, 'PJ_試作');
+  const max = Math.max(0, ...rows.map((r) => Number(String(r['試作ID']).replace(/\D/g, '')) || 0));
+  d['PJ_試作'] = [...rows, { 試作ID: `M-${String(max + 1).padStart(4, '0')}`, プロジェクトID: c['プロジェクト'], 品目: `${c['品名']} 試作一式`, 品番: c['品番'], 発注先: '', 数量: 2, 状況: '手配待ち', 見積依頼日: '', 見積金額: '', 発注日: '', 納期: '', 納品数: 0, 依頼ID: reqId, STEP: req['STEP'] ?? '', 送付日時: '', 納品確認: '' }];
+  return d;
+}
+
+export function updatePurchase(src: DemoData, id: string, patch: Row): DemoData {
+  return updateRow(src, 'PJ_試作', (r) => r['試作ID'] === id, patch);
+}
+
+export type TestForm = { 試験名: string; 種類: string; 装置: string; 開始: string; 終了: string };
+/** 納品を確認して試験申請：試験部に「試験待ち」で届く。ステータスは試験 */
+export function requestTest(src: DemoData, protoId: string, f: TestForm, user: string): DemoData {
+  const d = clone(src);
+  const pr = sheet(d, 'PJ_試作').find((r) => r['試作ID'] === protoId);
+  if (!pr) return src;
+  pr['納品確認'] = `${now()} ${user}`;
+  const rows = sheet(d, 'PJ_試験');
+  const max = Math.max(0, ...rows.map((r) => Number(String(r['試験ID']).replace(/\D/g, '')) || 0));
+  d['PJ_試験'] = [...rows, { 試験ID: `T-${String(max + 1).padStart(4, '0')}`, プロジェクトID: pr['プロジェクトID'], 試験名: f.試験名, 種類: f.種類, 対象: `${pr['品番']} ${pr['品目']}`, 依頼日: now().slice(0, 10), 装置: f.装置, 装置手配: '手配中', 開始: f.開始, 終了: f.終了, 状況: '試験待ち', 判定: '', 結果: '', 結果データ: '', 試作ID: protoId, 依頼者: user, 担当: '' }];
+  const p = projectOf(d, String(pr['プロジェクトID']));
+  if (p) p['現在のステータス'] = '試験';
+  return d;
+}
+export function updateTest(src: DemoData, id: string, patch: Row): DemoData {
+  return updateRow(src, 'PJ_試験', (r) => r['試験ID'] === id, patch);
+}
+/** 試験結果のPDF（プレビューの中身）をドキュメントに保存する */
+export function savePdf(src: DemoData, pid: string, name: string, html: string, user: string): DemoData {
+  const d = clone(src);
+  addDocTo(d, pid, '試作・試験', name, 'PDF', html, user);
+  return d;
 }

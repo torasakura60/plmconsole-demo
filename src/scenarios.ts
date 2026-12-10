@@ -1,19 +1,33 @@
-export type RoleId = 'designer' | 'user' | 'approver' | 'admin';
+// シナリオ（設計書 v1.0 §11.5）：「開発フロー」と「フリー操作」の2つ。
+// 開発フローは1つの流れの中で、操作するユーザー（役割）を切り替えながら進める。
+export type ScenarioId = 'flow' | 'free';
+export type PersonaId = 'lead' | 'designer' | 'buyer' | 'tester' | 'approver' | 'admin';
 
 export type MenuItem = { id: string; label: string; icon: string; stage: number };
 
-export type Scenario = {
-  id: RoleId;
+/** 操作するユーザー。画面（PageProps.me）にはこれが渡る */
+export type Persona = {
+  id: PersonaId;
   title: string;
   person: string;
   userId: string;
   dept: string;
-  minutes: number;
-  steps: string[];
   menu: MenuItem[];
 };
+/** 以前の名前（画面側は me.person・me.userId・me.menu だけを使う） */
+export type Scenario = Persona;
 
-const common = {
+export type ScenarioDef = {
+  id: ScenarioId;
+  title: string;
+  minutes: number;
+  lead: string;
+  steps: { who: PersonaId; text: string }[];
+  personas: PersonaId[];
+  start: PersonaId;
+};
+
+const m = {
   portal: { id: 'portal', label: 'ポータル', icon: 'home', stage: 1 },
   search: { id: 'search', label: 'データ検索', icon: 'search', stage: 2 },
   note: { id: 'note', label: 'note', icon: 'note', stage: 5 },
@@ -22,27 +36,45 @@ const common = {
   common: { id: 'common', label: '共通部品', icon: 'layers', stage: 6 },
   project: { id: 'project', label: 'スケジュール', icon: 'gantt', stage: 5 },
   bom: { id: 'bom', label: 'BOMエディター', icon: 'tree', stage: 5 },
+  work: { id: 'work', label: '作業フォルダ', icon: 'cube', stage: 2 },
+  request: { id: 'request', label: '承認依頼', icon: 'send', stage: 2 },
+  inbox: { id: 'inbox', label: '承認待ち', icon: 'check', stage: 3 },
 };
 
-export const SCENARIOS: Scenario[] = [
+export const PERSONAS: Persona[] = [
+  { id: 'lead', title: '設計責任者', person: '設計 太郎', userId: 'taro', dept: '設計一部', menu: [m.portal, m.projects, m.inbox, m.project, m.common, m.search, m.bom, m.note, m.scrap] },
+  { id: 'designer', title: '設計担当者', person: '設計 三郎', userId: 'saburo', dept: '設計一部', menu: [m.portal, m.projects, m.project, m.work, m.search, m.request, m.common, m.bom, m.note, m.scrap] },
+  { id: 'buyer', title: '購買担当', person: '購買 六子', userId: 'rokuko', dept: '購買部', menu: [m.portal, m.projects, m.inbox, m.common, m.search, m.note, m.scrap] },
+  { id: 'tester', title: '試験担当', person: '試験 七郎', userId: 'shichiro', dept: '試験部', menu: [m.portal, m.projects, m.project, m.search, m.note, m.scrap] },
+  { id: 'approver', title: '承認者', person: '承認 花子', userId: 'hanako', dept: '設計一部 課長', menu: [m.portal, m.inbox, m.projects, m.search, m.common, m.project, m.note, m.scrap] },
   {
-    id: 'designer', title: '設計者', person: '設計 三郎', userId: 'saburo', dept: '設計一部', minutes: 3,
-    steps: ['新規プロジェクトを作成（機種・コード・期間・メンバー）', 'ローカルPCのTOPアセンブリを選んでアップロード', 'アップロード対象を確認してOK（プロジェクトに登録＋EBOM作成）', 'プロジェクト画面でEBOMを確認'],
-    menu: [common.portal, common.projects, common.common, common.project, common.bom, common.note, common.scrap],
+    id: 'admin', title: '管理者', person: '管理 一郎', userId: 'ichiro', dept: '情報システム部',
+    menu: [m.portal, { id: 'users', label: 'ユーザ管理', icon: 'users', stage: 4 }, { id: 'wf', label: 'WFマネージャー', icon: 'route', stage: 4 }, { id: 'retention', label: '旧版保存ルール', icon: 'layers', stage: 4 }, { id: 'members', label: 'メンバーと権限', icon: 'lock', stage: 6 }, { id: 'cadMaster', label: 'CADマスタ', icon: 'cube', stage: 4 }, m.projects, m.common, m.note, m.scrap],
+  },
+];
+export const personaOf = (id: PersonaId) => PERSONAS.find((p) => p.id === id)!;
+
+export const SCENARIOS: ScenarioDef[] = [
+  {
+    id: 'flow', title: '開発フロー', minutes: 15, start: 'lead', personas: ['lead', 'designer', 'buyer', 'tester'],
+    lead: '新しい機種 FS-750 の開発を、プロジェクトの作成から出図まで1サイクル通して操作します。手順ごとに操作するユーザーを切り替えます。',
+    steps: [
+      { who: 'lead', text: 'プロジェクトを作成（スケジュール雛形・権限・Teams）' },
+      { who: 'designer', text: 'CADを登録してEBOMを作成、再登録で版2、変化点Viewで比較' },
+      { who: 'designer', text: 'スケジュールとnoteをCADに紐づけ' },
+      { who: 'designer', text: '承認申請（試作出図）→ 設計責任者が設計承認' },
+      { who: 'buyer', text: '購買が承認してメーカーへ手配（手配待ち→発注済→納品済）' },
+      { who: 'designer', text: '納品を確認して試験申請' },
+      { who: 'tester', text: '試験（試験待ち→試験中→試験終了）' },
+      { who: 'designer', text: '試験結果を確認し、テンプレートでPDFを出力' },
+      { who: 'lead', text: '社内最終レビュー' },
+      { who: 'lead', text: '出図（版のステータスが「出図」に）' },
+      { who: 'designer', text: 'あとはフリー操作' },
+    ],
   },
   {
-    id: 'user', title: '一般ユーザー', person: '設計 太郎', userId: 'taro', dept: '設計一部', minutes: 5,
-    steps: ['ローカルPCの総組をドラッグして、プロジェクトに構成ごと登録（共通部品は参照）', '全文検索で部品を探してチェックアウト', 'CADで編集したあと「同期」で差分を確認', 'チェックインして登録', '承認ルートを選んで承認依頼'],
-    menu: [common.portal, common.projects, { id: 'work', label: '作業フォルダ', icon: 'cube', stage: 2 }, common.search, { id: 'request', label: '承認依頼', icon: 'send', stage: 2 }, common.common, common.bom, common.project, common.note, common.scrap],
-  },
-  {
-    id: 'approver', title: '承認者', person: '承認 花子', userId: 'hanako', dept: '設計一部 課長', minutes: 3,
-    steps: ['承認待ちの依頼を開く', 'ビューワで3D形状を確認（XVL／PDF／Web3D）', 'コメントを付けて承認し、次の段へ回付', '履歴で承認の記録を確認'],
-    menu: [common.portal, { id: 'inbox', label: '承認待ち', icon: 'check', stage: 3 }, common.projects, common.search, common.common, common.project, common.note, common.scrap],
-  },
-  {
-    id: 'admin', title: '管理者', person: '管理 一郎', userId: 'ichiro', dept: '情報システム部', minutes: 4,
-    steps: ['ユーザに承認者フラグを付ける', 'WFマネージャーでルートに承認者を設定', '旧版を世代数で整理（承認済の版は保護）', 'プロジェクトのメンバーと権限を更新'],
-    menu: [common.portal, { id: 'users', label: 'ユーザ管理', icon: 'users', stage: 4 }, { id: 'wf', label: 'WFマネージャー', icon: 'route', stage: 4 }, { id: 'retention', label: '旧版保存ルール', icon: 'layers', stage: 4 }, { id: 'members', label: 'メンバーと権限', icon: 'lock', stage: 6 }, { id: 'cadMaster', label: 'CADマスタ', icon: 'cube', stage: 4 }, common.projects, common.common, common.note, common.scrap],
+    id: 'free', title: 'フリー操作', minutes: 0, start: 'designer', personas: ['lead', 'designer', 'buyer', 'tester', 'approver', 'admin'],
+    lead: '手順ガイドなしで、好きな画面を自由に操作します。上のバーで操作するユーザーを切り替えられます。',
+    steps: [],
   },
 ];

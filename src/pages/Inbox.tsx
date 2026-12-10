@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState } from 'react';
 import { DEMO_REQUEST } from '../guide';
-import { approvalRecords, approve, cadOf, currentApprovers, isCommon, requestSteps, sendBack, sheet, userName } from '../store';
+import { approvalRecords, approve, cadOf, convertToStep, currentApprovers, FLOW_ROUTE, isCommon, openPurchase, requestSteps, sendBack, sheet, userName } from '../store';
 import type { ViewFormat } from '../viewer/Viewer';
 import { PageProps } from './types';
 import { CadBadge, StatusPill } from './Work';
@@ -17,11 +17,12 @@ export default function Inbox({ data, setData, me, hl, toast, mark }: PageProps)
   const [tab, setTab] = useState<'view' | 'hist'>('view');
   const [format, setFormat] = useState<ViewFormat>('xvl');
   const [comment, setComment] = useState('');
+  const [converting, setConverting] = useState('');
   const rows = list === 'wait' ? waiting : done;
   const req = reqs.find((r) => r['依頼ID'] === sel);
 
   const open = (id: string) => {
-    setSel(id); setTab('view'); setComment(''); mark(`open:${id}`);
+    setSel(id); setTab('view'); setComment(''); mark(`open:${id}`); mark(`open:${id}:${me.userId}`);
     // 最初に開く表示形式は、CADマスタの「既定の表示形式」に従う
     const r = reqs.find((x) => x['依頼ID'] === id);
     const cad = cadOf(data, String(r?.['ファイル名']))?.['CAD'];
@@ -46,7 +47,7 @@ export default function Inbox({ data, setData, me, hl, toast, mark }: PageProps)
               const steps = requestSteps(data, r);
               return (
                 <li key={id}>
-                  <button type="button" className={`req-item${sel === id ? ' sel' : ''} ${sel !== id ? hl(`req-${id}`) : ''}`} onClick={() => open(id)}>
+                  <button type="button" className={`req-item${sel === id ? ' sel' : ''} ${sel !== id ? hl(`req-${id}`) || (r['ルート'] === FLOW_ROUTE ? hl('req-flow') : '') : ''}`} onClick={() => open(id)}>
                     <span className="req-top"><span className="mono">{id}</span><StatusPill s={r['状態']} /><span className="grow" /><span className="mono muted small">{String(r['依頼日時']).slice(5)}</span></span>
                     <span className="name"><CadBadge cad={c?.['CAD']} /><span className="ellipsis">{c?.['品名'] ?? r['ファイル名']}</span>{isCommon(c) && <span className="tag accent">共通部品</span>}</span>
                     <span className="muted small">{userName(data, String(r['依頼者']))}・{r['ルート']}{r['状態'] === '承認待ち' ? `（第${r['現在段']}段 / 全${steps.length}段）` : ''}</span>
@@ -79,6 +80,21 @@ export default function Inbox({ data, setData, me, hl, toast, mark }: PageProps)
 
     const doApprove = () => {
       const last = cur >= steps.length;
+      const flow = req['ルート'] === FLOW_ROUTE;
+      if (flow && cur === 1) {
+        // 試作出図の設計承認：承認のあとSTEPに変換する（3秒の処理中画面）
+        const approved = approve(data, id, me.userId, comment || '設計内容を確認しました。試作出図を承認します。');
+        setConverting(file);
+        window.setTimeout(() => { setData(convertToStep(approved, id, me.userId)); setConverting(''); toast(`${id} を設計承認しました。STEPに変換し、購買担当（第2段）へ回付しました`); }, 3000);
+        setComment('');
+        return;
+      }
+      if (flow && last) {
+        setData(openPurchase(approve(data, id, me.userId, comment || '購買手配します。'), id));
+        toast(`${id} を購買承認しました。プロジェクトの購買手配欄に「手配待ち」で入りました`);
+        setComment('');
+        return;
+      }
       setData(approve(data, id, me.userId, comment || '内容を確認しました。'));
       const next = steps.find((s) => s.step === cur + 1);
       toast(last ? `${id} を承認しました。最終段のため「承認済」になりました` : `${id} を承認し、第${cur + 1}段（${next?.approvers.map((a) => userName(data, a)).join('・')}）へ回付しました`);
@@ -149,14 +165,26 @@ export default function Inbox({ data, setData, me, hl, toast, mark }: PageProps)
             <textarea id="ap-cm" className="input" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="例：ベルト幅の変更を確認しました。" />
             <div className="row end">
               <button type="button" className="btn" onClick={doSendBack}>差戻し</button>
-              <button type="button" className={`btn primary ${id === DEMO_REQUEST ? hl('approve') : ''}`} onClick={doApprove}>
+              <button type="button" className={`btn primary ${id === DEMO_REQUEST || req['ルート'] === FLOW_ROUTE ? hl('approve') : ''}`} disabled={!!converting} onClick={doApprove}>
                 {cur >= steps.length ? '承認（最終）' : `承認して第${cur + 1}段へ回付`}
               </button>
             </div>
           </div>
-        ) : (
+        ) : null}
+        {!myTurn && (
           <div className="decide muted small">
             {req['状態'] === '承認待ち' ? `いまは第${cur}段（${currentApprovers(data, req).map((a) => userName(data, a)).join('・')}）の番です。` : `この依頼は「${req['状態']}」で完了しています。`}
+            {req['STEP'] ? `　STEP：${String(req['STEP'])}` : ''}
+          </div>
+        )}
+        {converting && (
+          <div className="loading-back" role="alertdialog" aria-modal="true" aria-busy="true" aria-labelledby="conv-title">
+            <div className="loading-box">
+              <span className="spinner" aria-hidden="true" />
+              <b id="conv-title">STEPに変換中…</b>
+              <span className="muted small">{converting} を STEP AP242 に変換しています（見本）</span>
+              <div className="bar"><div className="fill-anim" style={{ animationDuration: '3s' }} /></div>
+            </div>
           </div>
         )}
       </>

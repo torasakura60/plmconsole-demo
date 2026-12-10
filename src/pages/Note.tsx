@@ -22,7 +22,7 @@ const TEMPLATES: { id: string; title: string; note: string; html: string }[] = [
 
 const snippet = (html: unknown) => String(html ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90);
 
-export default function Note({ data, setData, me, toast, go }: PageProps) {
+export default function Note({ data, setData, me, toast, go, hl }: PageProps) {
   const ret = useReturnProject();
   const [sel, setSel] = useState(peekPendingNote);
   useEffect(clearPendingNote, []);
@@ -179,13 +179,14 @@ export default function Note({ data, setData, me, toast, go }: PageProps) {
                   </span>
                 ))}
                 {canEdit && (
-                  <select className="input sm" aria-label="CADデータを紐づける" value="" onChange={(e) => {
+                  <select className={`input sm ${hl('note-cad')}`} aria-label="CADデータを紐づける" value="" onChange={(e) => {
                     const f = e.target.value; if (!f) return;
                     const cur = String(page['紐づけCAD'] || '').split(',').filter(Boolean);
                     set(String(page['ページID']), { 紐づけCAD: [...cur, f].join(',') }); toast(`${f} を紐づけました`);
                   }}>
                     <option value="">＋ 紐づける</option>
-                    {sheet(data, 'CADデータ').filter((c) => !String(page['紐づけCAD'] || '').split(',').includes(String(c['ファイル名']))).slice(0, 200).map((c) => <option key={String(c['ファイル名'])} value={String(c['ファイル名'])}>{c['ファイル名']}（{c['品名']}）</option>)}
+                    {/* noteがプロジェクトに紐づいていれば、そのプロジェクトのCADデータを先に出す */}
+                    {[...sheet(data, 'CADデータ').filter((c) => page['プロジェクト'] && c['プロジェクト'] === page['プロジェクト']), ...sheet(data, 'CADデータ').filter((c) => !page['プロジェクト'] || c['プロジェクト'] !== page['プロジェクト'])].filter((c) => !String(page['紐づけCAD'] || '').split(',').includes(String(c['ファイル名']))).slice(0, 200).map((c) => <option key={String(c['ファイル名'])} value={String(c['ファイル名'])}>{c['ファイル名']}（{c['品名']}）</option>)}
                   </select>
                 )}
               </div>
