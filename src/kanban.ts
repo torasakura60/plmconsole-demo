@@ -163,12 +163,13 @@ export function clearDesignChange(src: DemoData, id: string): DemoData {
   return d;
 }
 
-/** 自分のプロジェクト：メンバーになっている、自分が担当のカードがある、
+/** 自分のプロジェクト：管理者か編集のメンバー（参照だけは入れない）、自分が担当のカードがある、
  *  または試作管理係・試験部なら自分のレーンのカードがあるプロジェクト */
 export function isMyProject(d: DemoData, pid: string, user: string) {
   const p = sheet(d, 'プロジェクト').find((x) => x['プロジェクトID'] === pid);
   if (!p) return false;
-  if (String(p['メンバー'] ?? '').split(',').some((m) => m.split(':')[0] === user)) return true;
+  // 参照だけのメンバーは「自分のプロジェクト」に入れない（管理者・編集のメンバーだけ）
+  if (String(p['メンバー'] ?? '').split(',').some((m) => m.split(':')[0] === user && m.split(':')[1] !== '参照')) return true;
   const cs = cardsOf(d, pid);
   if (cs.some((c) => c['担当者'] === user)) return true;
   const set = String(sheet(d, 'ユーザ').find((u) => u['ユーザID'] === user)?.['権限セット'] ?? '');

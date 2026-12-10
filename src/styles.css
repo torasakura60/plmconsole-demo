@@ -739,3 +739,4 @@ table.mini td, table.mini th { padding: 3px 8px; font-size: 12px; }
 .req-group { padding: 8px 12px 2px; }
 .kb-panel .tabs { margin: 6px 0; }
 tr.clickable.sel td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.panel > .kb-wrap { padding: 12px 16px 16px; }
