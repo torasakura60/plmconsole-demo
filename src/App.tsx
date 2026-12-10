@@ -12,6 +12,7 @@ import Note from './pages/Note';
 import Project from './pages/Project';
 import Search from './pages/Search';
 import Work from './pages/Work';
+import { Booking, ProtoList, TestList } from './pages/FlowLists';
 import { PageProps } from './pages/types';
 import { DemoData, loadDemoData } from './data';
 import { Icon } from './Icon';
@@ -171,6 +172,9 @@ function Shell(p: { scenario: ScenarioDef; startPersona: PersonaId; data: DemoDa
             : current.id === 'note' ? <Note {...props} />
             : current.id === 'project' ? <Project {...props} />
             : current.id === 'bom' ? <Bom {...props} />
+            : current.id === 'protoList' ? <ProtoList {...props} />
+            : current.id === 'testList' ? <TestList {...props} />
+            : current.id === 'booking' ? <Booking {...props} />
             : <Placeholder title={current.label} stage={current.stage} />}
         </main>
         {guide.steps.length > 0 && <Guide guide={guide} page={current.id} persona={pid} go={(pg) => { if (pg === 'project') openProjectLater(flowProjectId(p.data)); setPage(pg); }} switchTo={switchTo} />}

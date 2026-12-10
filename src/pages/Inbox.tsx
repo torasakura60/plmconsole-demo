@@ -3,6 +3,9 @@ import { DEMO_REQUEST } from '../guide';
 import { approvalRecords, approve, cadOf, convertToStep, currentApprovers, FLOW_ROUTE, isCommon, openPurchase, projectPerm, requestSteps, sendBack, sheet, userName } from '../store';
 import { RequestDialog } from './Projects';
 import { RequestForm } from './Request';
+import { CardPanel } from './Kanban';
+import { useCardFlow } from './CardFlow';
+import { moveOf, rolesOf, Lane } from '../kanban';
 import type { ViewFormat } from '../viewer/Viewer';
 import { PageProps } from './types';
 import { CadBadge, StatusPill } from './Work';
@@ -23,6 +26,10 @@ export default function Inbox(props: PageProps) {
   });
   const [list, setList] = useState<'wait' | 'done' | 'apply'>(() => (hl('pj-request') ? 'apply' : 'wait'));
   const [applyTop, setApplyTop] = useState('');
+  // カンバンの承認（依頼書WF・発注WF・試験依頼書・出図申請）：自分が承認する列にあるカード
+  const cardWaits = sheet(data, 'カンバン').filter((c) => { const mv = moveOf(c['レーン'] as Lane, String(c['列'])); return !!mv?.wf && rolesOf(data, String(c['プロジェクトID']), me.userId).includes(mv.who); });
+  const [selCard, setSelCard] = useState('');
+  const flow = useCardFlow(props);
   const [sel, setSel] = useState('');
   const [tab, setTab] = useState<'view' | 'hist'>('view');
   const [format, setFormat] = useState<ViewFormat>('xvl');
@@ -32,7 +39,7 @@ export default function Inbox(props: PageProps) {
   const req = reqs.find((r) => r['依頼ID'] === sel);
 
   const open = (id: string) => {
-    setSel(id); setTab('view'); setComment(''); mark(`open:${id}`); mark(`open:${id}:${me.userId}`);
+    setSel(id); setSelCard(''); setTab('view'); setComment(''); mark(`open:${id}`); mark(`open:${id}:${me.userId}`);
     // 最初に開く表示形式は、CADマスタの「既定の表示形式」に従う
     const r = reqs.find((x) => x['依頼ID'] === id);
     const cad = cadOf(data, String(r?.['ファイル名']))?.['CAD'];
@@ -46,7 +53,7 @@ export default function Inbox(props: PageProps) {
       <div className="split inbox">
         <section className="panel inbox-list" aria-label="依頼の一覧">
           <div className="tabs" role="tablist">
-            <button type="button" role="tab" aria-selected={list === 'wait'} className={list === 'wait' ? 'on' : ''} onClick={() => setList('wait')}>承認待ち <span className="count">{waiting.length}</span></button>
+            <button type="button" role="tab" aria-selected={list === 'wait'} className={list === 'wait' ? 'on' : ''} onClick={() => setList('wait')}>承認待ち <span className="count">{waiting.length + cardWaits.length}</span></button>
             <button type="button" role="tab" aria-selected={list === 'done'} className={list === 'done' ? 'on' : ''} onClick={() => setList('done')}>処理済み <span className="count">{done.length}</span></button>
             <button type="button" role="tab" aria-selected={list === 'apply'} className={list === 'apply' ? 'on' : hl('pj-request')} onClick={() => { setList('apply'); setSel(''); }}>承認申請 <span className="count">{mine.length}</span></button>
           </div>
@@ -68,8 +75,26 @@ export default function Inbox(props: PageProps) {
               <b className="small">自分の申請</b>
             </div>
           )}
+          {list === 'wait' && cardWaits.length > 0 && (
+            <ul className="req-list">
+              <li className="muted small req-group">カンバンの承認</li>
+              {cardWaits.map((c) => {
+                const cid = String(c['カードID']);
+                return (
+                  <li key={cid}>
+                    <button type="button" className={`req-item${selCard === cid ? ' sel' : ''}`} onClick={() => { setSelCard(cid); setSel(''); }}>
+                      <span className="req-top"><span className={`lane-tag lane-${c['レーン']}`}>{c['レーン']}</span><span className="small">{moveOf(c['レーン'] as Lane, String(c['列']))?.wf}</span></span>
+                      <span className="name"><span className="ellipsis">{c['タイトル']}</span></span>
+                      <span className="muted small">{userName(data, String(c['担当者']))}・{String(sheet(data, 'プロジェクト').find((p) => p['プロジェクトID'] === c['プロジェクトID'])?.['プロジェクト名'] ?? '')}</span>
+                    </button>
+                  </li>
+                );
+              })}
+              {waiting.length > 0 && <li className="muted small req-group">CADの承認</li>}
+            </ul>
+          )}
           <ul className="req-list">
-            {rows.length === 0 && <li className="muted empty">{list === 'wait' ? '承認待ちの依頼はありません。' : list === 'done' ? 'まだ処理した依頼はありません。' : 'まだ申請はありません。'}</li>}
+            {rows.length === 0 && !(list === 'wait' && cardWaits.length) && <li className="muted empty">{list === 'wait' ? '承認待ちの依頼はありません。' : list === 'done' ? 'まだ処理した依頼はありません。' : 'まだ申請はありません。'}</li>}
             {rows.map((r) => {
               const id = String(r['依頼ID']);
               const c = cadOf(data, String(r['ファイル名']));
@@ -88,11 +113,12 @@ export default function Inbox(props: PageProps) {
         </section>
 
         <section className="panel detail req-detail" aria-label="依頼の内容">
-          {!req ? (list === 'apply' ? <RequestForm {...props} /> : <div className="muted empty">左の一覧から依頼を選ぶと、内容とビューワが開きます。</div>) : (
+          {selCard && !req && sheet(data, 'カンバン').some((c) => c['カードID'] === selCard) ? <CardPanel {...props} flow={flow} id={selCard} onClose={() => setSelCard('')} onOpenCard={setSelCard} openProject /> : !req ? (list === 'apply' ? <RequestForm {...props} /> : <div className="muted empty">左の一覧から依頼を選ぶと、内容とビューワが開きます。</div>) : (
             detail(req)
           )}
         </section>
       </div>
+      {flow.ui}
       {applyTop && <RequestDialog {...props} top={applyTop} onClose={(ok) => { setApplyTop(''); if (ok) mark('pj-requested'); }} />}
     </div>
   );

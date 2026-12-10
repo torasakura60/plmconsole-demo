@@ -8,6 +8,10 @@ import {
 } from '../kanban';
 import { PROJECT_STATUSES, projectName, projectOf, projectPerm, setProjectStatus, sheet, userName, visibleProjects } from '../store';
 import { PageProps } from './types';
+import { CardFlow, MachineSpec, useCardFlow } from './CardFlow';
+import { PdfPreview } from './ProjectInfo';
+import { REPORT_TEMPLATES, ReportTemplate } from './Report';
+import { reportRow } from '../flow';
 
 // ---------------------------------------------------------------- 1階層目：プロジェクト一覧
 
@@ -105,7 +109,10 @@ function CardTile({ data, card, me, dragging, onDragStart, onDragEnd, onOpen, sh
 }
 
 /** カードの中身。次へ進める・戻す、承認・差戻し（承認の画面はパート④で承認待ちにつなぐ） */
-function CardPanel({ data, setData, me, toast, id, onClose, onOpenCard, go, openProject }: PageProps & { id: string; onClose: () => void; onOpenCard: (id: string) => void; openProject?: boolean }) {
+export function CardPanel(props: PageProps & { flow: CardFlow; id: string; onClose: () => void; onOpenCard: (id: string) => void; openProject?: boolean }) {
+  const { data, setData, me, toast, id, onClose, onOpenCard, go, openProject, flow } = props;
+  const [tab, setTab] = useState<'info' | 'test'>('info');
+  const [pdf, setPdf] = useState<ReportTemplate | ''>('');
   const c = cardOf(data, id);
   if (!c) return null;
   const lane = c['レーン'] as Lane;
@@ -123,52 +130,87 @@ function CardPanel({ data, setData, me, toast, id, onClose, onOpenCard, go, open
   const proto = sheet(data, '試作依頼').find((r) => r['カードID'] === id);
   const test = sheet(data, '試験依頼').find((r) => r['カードID'] === id);
   const files = sheet(data, '試験添付').filter((r) => r['カードID'] === id);
-  const move = (to: string, msg: string) => { setData(moveCard(data, id, to, me.userId)); toast(msg); };
+  const machine = test?.['号機'] ? sheet(data, '試験機').find((m) => m['号機'] === test['号機']) : undefined;
   const turn = turnOf(c);
+  const isTest = lane === '試験';
+  const canPdf = isTest && (col === '試験終了' || col === '結果確認済') && (roles.includes('designer') || roles.includes('lead'));
+  const rep = isTest ? reportRow(data, id) : null;
+  const fwdLabel = !next ? '' : lane === '試作手配' && col === '依頼書作成' ? '試作依頼書を書いて依頼書WFを申請' : lane === '試作手配' && col === '見積' ? '見積の結果を入れて発注WFを申請' : lane === '試験' && col === '試験部確認' ? '試験機を予約する' : lane === '試験' && col === '試験中' ? '結果を入れて「試験終了」にする' : fwd.submit ? `${fwd.submit}を申請` : `「${next}」へ進める`;
+  const kv = (row: Row, keys: string[]) => <dl className="kv small">{keys.map((k) => row[k] !== '' && row[k] !== undefined ? <Fragment key={k}><dt>{k}</dt><dd>{String(row[k])}</dd></Fragment> : null)}</dl>;
   return (
     <aside className="kb-panel" aria-label="カードの中身">
       <div className="kb-panel-head"><span className={`lane-tag lane-${lane}`}>{lane}</span><b>{c['タイトル']}</b><span className="grow" /><button type="button" className="icon-btn" aria-label="閉じる" onClick={onClose}>×</button></div>
       <div className="kb-steps" aria-label="列の進み具合">{cols.map((x, k) => <span key={x} className={k < i ? 'done' : k === i ? 'now' : ''}>{x}</span>)}</div>
-      <dl className="kv">
-        <dt>プロジェクト</dt><dd>{projectName(data, c['プロジェクトID'])}</dd>
-        <dt>担当者</dt><dd>{userName(data, String(c['担当者']))}</dd>
-        <dt>次に動かす人</dt><dd>{turn ? ROLE_LABEL[turn] : '—（最後の列）'}{mv?.wf ? `・${mv.wf}` : ''}</dd>
-        {c['対象CAD'] ? <><dt>対象CAD</dt><dd className="mono">{c['対象CAD']}{c['版'] ? ` 版${c['版']}` : ''}</dd></> : null}
-        <dt>予定日</dt><dd className="mono">{c['予定日'] || '—'}{isLate(c) ? <span className="kbb late">⏰ 遅れ</span> : null}</dd>
-      </dl>
-      {Number(c['設計変更あり']) === 1 && (
-        <div className="kb-alert">⚠ つながった設計カードのCADの版が上がりました。依頼の中身を確かめてください。
-          {roles.length > 0 && <button type="button" className="btn sm" onClick={() => { setData(clearDesignChange(data, id)); toast('「設計変更あり」の印を外しました'); }}>確かめた</button>}
+      {isTest && (
+        <div className="tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={tab === 'info'} className={tab === 'info' ? 'on' : ''} onClick={() => setTab('info')}>依頼書</button>
+          <button type="button" role="tab" aria-selected={tab === 'test'} className={tab === 'test' ? 'on' : ''} onClick={() => setTab('test')}>試験<span className="count">{files.length}</span></button>
         </div>
       )}
-      {proto && (
-        <div className="kb-sec"><b className="small">試作依頼書</b>
-          <dl className="kv small">{['品目', '数量', '希望納期', '依頼先候補', '材質・表面処理', '備考', '対象CAD', '版', '発注先', '納品日'].map((k) => proto[k] !== '' && proto[k] !== undefined ? <Fragment key={k}><dt>{k}</dt><dd>{proto[k]}</dd></Fragment> : null)}</dl>
-        </div>
+      {(!isTest || tab === 'info') && (
+        <>
+          <dl className="kv">
+            <dt>プロジェクト</dt><dd>{projectName(data, c['プロジェクトID'])}</dd>
+            <dt>担当者</dt><dd>{userName(data, String(c['担当者']))}</dd>
+            <dt>次に動かす人</dt><dd>{turn ? ROLE_LABEL[turn] : '—（最後の列）'}{mv?.wf ? `・${mv.wf}` : ''}</dd>
+            {c['対象CAD'] ? <><dt>対象CAD</dt><dd className="mono">{c['対象CAD']}{c['版'] ? ` 版${c['版']}` : ''}</dd></> : null}
+            <dt>予定日</dt><dd className="mono">{c['予定日'] || '—'}{isLate(c) ? <span className="kbb late">⏰ 遅れ</span> : null}</dd>
+          </dl>
+          {c['差戻し'] ? <div className="kb-alert">↩ 差し戻されました：{String(c['差戻し'])}</div> : null}
+          {Number(c['設計変更あり']) === 1 && (
+            <div className="kb-alert">⚠ つながった設計カードのCADの版が上がりました。依頼の中身を確かめてください。
+              {roles.length > 0 && <button type="button" className="btn sm" onClick={() => { setData(clearDesignChange(data, id)); toast('「設計変更あり」の印を外しました'); }}>確かめた</button>}
+            </div>
+          )}
+          {proto && <div className="kb-sec"><b className="small">試作依頼書</b>{kv(proto, ['品目', '数量', '希望納期', '依頼先候補', '材質・表面処理', '備考', '対象CAD', '版', 'STEP', '発注先', '見積金額', '発注日', '納品日'])}</div>}
+          {lane === '試作手配' && !proto && <p className="muted small">試作依頼書はまだ書かれていません。</p>}
+          {test && <div className="kb-sec"><b className="small">試験依頼書</b>{kv(test, ['試験名', '種類', '対象', '条件', '判定基準', '希望時期', '号機', '実施日', '終了日', '判定'])}</div>}
+          {links.length > 0 && (
+            <div className="kb-sec"><b className="small">つながったカード</b>
+              {links.map((l) => <button key={String(l['カードID'])} type="button" className="pick" onClick={() => onOpenCard(String(l['カードID']))}><span className={`lane-tag lane-${l['レーン']}`}>{l['レーン']}</span><span className="ellipsis">{l['タイトル']}</span><span className="muted small">{l['列']}</span></button>)}
+            </div>
+          )}
+        </>
       )}
-      {test && (
-        <div className="kb-sec"><b className="small">試験依頼書</b>
-          <dl className="kv small">{['試験名', '種類', '対象', '条件', '判定基準', '号機', '実施日', '終了日', '判定', '結果'].map((k) => test[k] !== '' && test[k] !== undefined ? <Fragment key={k}><dt>{k}</dt><dd>{test[k]}</dd></Fragment> : null)}</dl>
-          {files.length > 0 && <p className="small muted">試験タブのデータ・画像：{files.map((f) => f['名前']).join('、')}</p>}
-        </div>
-      )}
-      {links.length > 0 && (
-        <div className="kb-sec"><b className="small">つながったカード</b>
-          {links.map((l) => <button key={String(l['カードID'])} type="button" className="pick" onClick={() => onOpenCard(String(l['カードID']))}><span className={`lane-tag lane-${l['レーン']}`}>{l['レーン']}</span><span className="ellipsis">{l['タイトル']}</span><span className="muted small">{l['列']}</span></button>)}
+      {isTest && tab === 'test' && (
+        <div className="kb-sec">
+          {machine ? <MachineSpec m={machine} /> : <p className="muted small">まだ試験機を予約していません。</p>}
+          {test?.['判定'] ? <p><span className={`status st-${test['判定'] === '合格' ? '承認済' : '承認待ち'}`}>{String(test['判定'])}</span> {String(test['結果'] ?? '')}</p> : null}
+          {files.filter((f) => f['種類'] === 'データ').map((f) => {
+            const g = String(f['内容'] ?? '').split('\n').map((r) => r.split('\t'));
+            return (
+              <div key={String(f['添付ID'])}>
+                <b className="small">📊 {f['名前']}</b>
+                {g.length > 1 && <div className="table-wrap"><table className="mini"><thead><tr>{g[0].map((x, k) => <th key={k}>{x}</th>)}</tr></thead><tbody>{g.slice(1).map((r, k) => <tr key={k}>{r.map((x, j) => <td key={j}>{x}</td>)}</tr>)}</tbody></table></div>}
+              </div>
+            );
+          })}
+          {files.some((f) => f['種類'] === '画像') && (
+            <div className="img-grid">{files.filter((f) => f['種類'] === '画像').map((f) => <figure key={String(f['添付ID'])} className="img-ph"><span aria-hidden="true">🖼</span><figcaption>{String(f['名前'])}</figcaption></figure>)}</div>
+          )}
+          {files.length === 0 && <p className="muted small">試験が終わると、試験部がデータと画像をここに入れます。</p>}
+          {canPdf && rep && (
+            <div className="kb-sec"><b className="small">PDFを出力（テンプレートを選ぶ）</b>
+              <div className="chips">{REPORT_TEMPLATES.map((t) => <button key={t.id} type="button" className="chip-btn" title={t.note} onClick={() => setPdf(t.id)}>📕 {t.name}</button>)}</div>
+            </div>
+          )}
         </div>
       )}
       <div className="kb-actions">
         {approver && next && (
           <>
-            <button type="button" className="btn sm primary" onClick={() => move(next, `承認しました。「${next}」へ進みました`)}>承認する</button>
-            {prev && <button type="button" className="btn sm" onClick={() => move(prev, `差し戻しました。「${prev}」へ戻りました`)}>差し戻す</button>}
+            <button type="button" className="btn sm primary" onClick={() => flow.approve(c)}>承認する</button>
+            {prev && <button type="button" className="btn sm" onClick={() => flow.back(c)}>差し戻す</button>}
           </>
         )}
-        {fwd.ok && next && <button type="button" className="btn sm primary" onClick={() => move(next, fwd.submit ? `「${fwd.submit}」を申請しました（申請の画面はパート④で作ります）` : `「${next}」へ進めました`)}>{fwd.submit ? `${fwd.submit}を申請` : `「${next}」へ進める`}</button>}
-        {back.ok && prev && <button type="button" className="btn sm ghost" onClick={() => move(prev, `「${prev}」へ戻しました`)}>「{prev}」へ戻す</button>}
+        {fwd.ok && next && <button type="button" className="btn sm primary" onClick={() => flow.begin(c, next)}>{fwdLabel}</button>}
+        {back.ok && prev && <button type="button" className="btn sm ghost" onClick={() => flow.begin(c, prev)}>「{prev}」へ戻す</button>}
+        {lane === '試作手配' && col === '納品確認済' && roles.includes('designer') && <button type="button" className="btn sm" onClick={() => flow.newTest(id)}>＋ 試験依頼書を書く</button>}
+        {lane === '試験' && roles.includes('tester') && <button type="button" className="btn sm ghost" onClick={() => go('booking')}>試験機の予約状況</button>}
         {!approver && !fwd.ok && next && <span className="muted small">{fwd.why ?? `${turn ? ROLE_LABEL[turn] : ''}が動かします`}</span>}
       </div>
       {openProject && <button type="button" className="btn sm ghost" onClick={() => { openProjectLater(String(c['プロジェクトID']), 'kanban'); go('projects'); }}>プロジェクトを開く</button>}
+      {pdf && rep && <PdfPreview {...props} test={rep} tpl={pdf} setTpl={setPdf} onClose={() => setPdf('')} />}
     </aside>
   );
 }
@@ -200,15 +242,6 @@ function LaneBoard({ data, me, lane, cards, drag, setDrag, onDrop, onOpen, showP
   );
 }
 
-function useDropHandler(props: PageProps) {
-  const { data, setData, me, toast } = props;
-  return (card: Row, to: string) => {
-    const chk = canDrag(data, card, to, me.userId);
-    if (!chk.ok) { if (chk.why) toast(chk.why); return; }
-    setData(moveCard(data, String(card['カードID']), to, me.userId));
-    toast(chk.submit ? `「${chk.submit}」を申請しました（申請の画面はパート④で作ります）` : `「${card['タイトル']}」を「${to}」へ動かしました`);
-  };
-}
 
 // ---------------------------------------------------------------- 2階層目：プロジェクトの中のカンバン
 
@@ -218,7 +251,8 @@ export function CardBoard(props: PageProps & { pid: string }) {
   const [sel, setSel] = useState('');
   const [onlyMine, setOnlyMine] = useState(false);
   const [adding, setAdding] = useState(false);
-  const drop = useDropHandler(props);
+  const flow = useCardFlow(props);
+  const drop = flow.begin;
   const all = cardsOf(data, pid);
   const shown = onlyMine ? all.filter((c) => isMyTurn(data, c, me.userId)) : all;
   const roles = rolesOf(data, pid, me.userId);
@@ -241,7 +275,8 @@ export function CardBoard(props: PageProps & { pid: string }) {
         ))}
         <p className="muted small">🔒 の列は承認で進みます（ドラッグでは進めません）。承認されると自動で次の列へ、差し戻されると前の列へ戻ります。</p>
       </div>
-      {sel && <CardPanel {...props} id={sel} onClose={() => setSel('')} onOpenCard={setSel} />}
+      {sel && <CardPanel {...props} flow={flow} id={sel} onClose={() => setSel('')} onOpenCard={setSel} />}
+      {flow.ui}
       {adding && <AddCardDialog data={data} pid={pid} onClose={() => setAdding(false)} onAdd={(f) => { const r = addDesignCard(data, pid, f, me.userId); setData(r.data); setAdding(false); setSel(r.id); toast(`設計カード「${f.タイトル}」を作りました`); }} />}
     </div>
   );
@@ -279,7 +314,8 @@ export function MyWork(props: PageProps) {
   const [drag, setDrag] = useState('');
   const [sel, setSel] = useState('');
   const [pid, setPid] = useState('');
-  const drop = useDropHandler(props);
+  const flow = useCardFlow(props);
+  const drop = flow.begin;
   const set = String(sheet(data, 'ユーザ').find((u) => u['ユーザID'] === me.userId)?.['権限セット'] ?? '');
   // 試作管理係・上長は試作手配のカード、試験部は試験のカードだけ
   const laneOnly: Lane | null = set === '試作管理係' || set === '試作管理上長' ? '試作手配' : set === '試験部担当' ? '試験' : null;
@@ -312,7 +348,8 @@ export function MyWork(props: PageProps) {
             </section>
           ))}
         </div>
-        {sel && <CardPanel {...props} id={sel} onClose={() => setSel('')} onOpenCard={setSel} openProject />}
+        {sel && <CardPanel {...props} flow={flow} id={sel} onClose={() => setSel('')} onOpenCard={setSel} openProject />}
+        {flow.ui}
       </div>
     </section>
   );

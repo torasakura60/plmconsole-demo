@@ -768,7 +768,7 @@ export const FLOW_ROUTE = '試作出図';
 export const PURCHASE_STEPS = ['手配待ち', '購買手配中', '発注済', '納品済'];
 export const FLOW_TEST_STEPS = ['試験待ち', '試験中', '試験終了'];
 
-function addDocTo(d: DemoData, pid: string, folder: string, name: string, kind: string, html: string, user: string) {
+export function addDocTo(d: DemoData, pid: string, folder: string, name: string, kind: string, html: string, user: string) {
   addDocFolderTo(d, pid, folder, user);
   const rows = sheet(d, 'PJ_文書');
   const max = Math.max(0, ...rows.map((r) => Number(String(r['文書ID']).replace(/\D/g, '')) || 0));

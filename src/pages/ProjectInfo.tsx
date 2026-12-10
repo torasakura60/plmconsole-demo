@@ -293,7 +293,7 @@ function FinishDialog({ data, setData, hl, toast, test, onClose }: PageProps & {
 }
 
 /** PDFのプレビュー。テンプレートを切り替えられ、ドキュメントに保存できる */
-function PdfPreview({ data, setData, me, hl, toast, test, tpl, setTpl, onClose }: PageProps & { test: Row; tpl: ReportTemplate; setTpl: (t: ReportTemplate) => void; onClose: () => void }) {
+export function PdfPreview({ data, setData, me, hl, toast, test, tpl, setTpl, onClose }: PageProps & { test: Row; tpl: ReportTemplate; setTpl: (t: ReportTemplate) => void; onClose: () => void }) {
   const t = REPORT_TEMPLATES.find((x) => x.id === tpl)!;
   const name = `${t.file}_${String(test['試験ID'])}.pdf`;
   const saved = sheet(data, 'PJ_文書').some((r) => r['プロジェクトID'] === test['プロジェクトID'] && r['名前'] === name);
