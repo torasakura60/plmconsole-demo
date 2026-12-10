@@ -6,6 +6,7 @@ import Portal from './pages/Portal';
 import Scrap from './pages/Scrap';
 import Projects, { ProjectMembers } from './pages/Projects';
 import Bom from './pages/Bom';
+import { MyWork } from './pages/Kanban';
 import Inbox from './pages/Inbox';
 import Note from './pages/Note';
 import Project from './pages/Project';
@@ -172,6 +173,7 @@ function Shell(p: { scenario: ScenarioDef; startPersona: PersonaId; data: DemoDa
             : current.id === 'note' ? <Note {...props} />
             : current.id === 'project' ? <Project {...props} />
             : current.id === 'bom' ? <Bom {...props} />
+            : current.id === 'mywork' ? <MyWork {...props} />
             : <Placeholder title={current.label} stage={current.stage} />}
         </main>
         {guide.steps.length > 0 && <Guide guide={guide} page={current.id} persona={pid} go={setPage} switchTo={switchTo} />}

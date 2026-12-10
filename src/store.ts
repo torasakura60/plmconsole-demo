@@ -12,7 +12,7 @@ export function now() {
 }
 
 export const sheet = (d: DemoData, name: string): Row[] => d[name] ?? [];
-const clone = (d: DemoData): DemoData => Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v.map((r) => ({ ...r }))]));
+export const clone = (d: DemoData): DemoData => Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v.map((r) => ({ ...r }))]));
 
 export function info(d: DemoData, key: string) {
   return String(sheet(d, '情報').find((r) => r['項目'] === key)?.['値'] ?? '');
@@ -437,10 +437,12 @@ export function parseMembers(v: unknown): Member[] {
 export const formatMembers = (list: Member[]) => list.map((m) => `${m.user}:${m.perm}`).join(',');
 export const projectPerm = (p: Row | undefined, user: string): Perm | null => (p ? parseMembers(p['メンバー']).find((m) => m.user === user)?.perm ?? null : null);
 
-/** 見られるプロジェクト：メンバーになっているもの。システム管理者はすべて */
+/** 見られるプロジェクト：メンバーになっているもの */
 export function visibleProjects(d: DemoData, user: string) {
-  const admin = sheet(d, 'ユーザ').find((u) => u['ユーザID'] === user)?.['権限セット'] === 'システム管理者';
-  return sheet(d, 'プロジェクト').filter((p) => admin || projectPerm(p, user));
+  // システム管理者と、試作管理係・試作管理 上長・試験部はすべて見られる（試作管理係・試験部は見るだけ、v1.1）
+  const set = String(sheet(d, 'ユーザ').find((u) => u['ユーザID'] === user)?.['権限セット'] ?? '');
+  const all = ['システム管理者', '試作管理係', '試作管理上長', '試験部担当'].includes(set);
+  return sheet(d, 'プロジェクト').filter((p) => all || projectPerm(p, user));
 }
 export const projectName = (d: DemoData, id: unknown) => String(projectOf(d, String(id ?? ''))?.['プロジェクト名'] ?? '');
 

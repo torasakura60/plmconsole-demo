@@ -13,6 +13,8 @@ import {
 import { PageProps } from './types';
 import { ProjectDocs, ProjectTrials } from './ProjectInfo';
 import { CadBadge, StatusPill } from './Work';
+import { CardBoard, ProjectBoard } from './Kanban';
+import { markDesignChange } from '../kanban';
 
 export const UPLOAD_SECONDS = 3;
 /** 試作・試験情報タブの中で光る手順 */
@@ -29,6 +31,7 @@ export default function Projects(props: PageProps) {
   const { data, me, hl } = props;
   const [open, setOpen] = useState<string>(() => { const p = peekPendingProject(); clearPendingProject(); return p; });
   const [creating, setCreating] = useState(false);
+  const [view, setView] = useState<'board' | 'table'>('board');
   const list = visibleProjects(data, me.userId);
   const pj = open ? projectOf(data, open) : undefined;
 
@@ -45,8 +48,15 @@ export default function Projects(props: PageProps) {
         <span className="grow" />
         <button type="button" className={`btn primary ${hl('pj-new')}`} onClick={() => setCreating(true)}>＋ 新規プロジェクト</button>
       </div>
-      <section className="panel">
-        <div className="panel-head"><b>参加しているプロジェクト</b><span className="muted small">{list.length}件・誰でも新しく作れます</span></div>
+      <div className="row">
+        <div className="toggle" role="radiogroup" aria-label="表示">
+          <button type="button" role="radio" aria-checked={view === 'board'} className={view === 'board' ? 'on' : ''} onClick={() => setView('board')}>カンバン</button>
+          <button type="button" role="radio" aria-checked={view === 'table'} className={view === 'table' ? 'on' : ''} onClick={() => setView('table')}>表</button>
+        </div>
+      </div>
+      {view === 'board' && <ProjectBoard {...props} open={setOpen} hlId={flowId} hlClass={rowHl} />}
+      {view === 'table' && <section className="panel">
+        <div className="panel-head"><b>見られるプロジェクト</b><span className="muted small">{list.length}件・誰でも新しく作れます</span></div>
         <div className="table-wrap">
           <table>
             <thead><tr><th>プロジェクト名</th><th>機種</th><th>コード</th><th>期間</th><th>現在のステータス</th><th>管理者</th><th>自分の権限</th><th>CADデータ</th></tr></thead>
@@ -66,7 +76,7 @@ export default function Projects(props: PageProps) {
             </tbody>
           </table>
         </div>
-      </section>
+      </section>}
       {creating && <CreateDialog {...props} onClose={(id) => { setCreating(false); if (id) setOpen(id); }} />}
     </div>
   );
@@ -164,12 +174,12 @@ export function ProjectStatus({ s }: { s: unknown }) {
   return v ? <span className={`status-pill st-${v}`}>{v}</span> : <span className="muted small">—</span>;
 }
 
-type Tab = 'cad' | 'ebom' | 'docs' | 'trials' | 'notes' | 'scrap' | 'members';
+type Tab = 'kanban' | 'cad' | 'ebom' | 'docs' | 'trials' | 'notes' | 'scrap' | 'members';
 
 function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
   const { data, setData, me, hl, toast, mark, go, pj, back } = props;
   const id = String(pj['プロジェクトID']);
-  const [tab, setTab] = useState<Tab>(() => (takePendingTab() || 'cad') as Tab);
+  const [tab, setTab] = useState<Tab>(() => (takePendingTab() || 'kanban') as Tab);
   const [picking, setPicking] = useState(false);
   const [loading, setLoading] = useState<string>('');
   const [confirm, setConfirm] = useState<string>('');
@@ -217,6 +227,7 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
       </div>
       <section className="panel">
         <div className="tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={tab === 'kanban'} className={tab === 'kanban' ? 'on' : ''} onClick={() => setTab('kanban')}>カンバン<span className="count">{sheet(data, 'カンバン').filter((c) => c['プロジェクトID'] === id).length}</span></button>
           <button type="button" role="tab" aria-selected={tab === 'cad'} className={tab === 'cad' ? 'on' : ''} onClick={() => setTab('cad')}>CADデータ<span className="count">{cads.length}</span></button>
           <button type="button" role="tab" aria-selected={tab === 'ebom'} className={`${tab === 'ebom' ? 'on' : ''} ${tab !== 'ebom' ? hl('pj-ebom') || hl('pj-diff') : ''}`} onClick={() => { setTab('ebom'); if (top) mark('pj-ebom'); }}>EBOM</button>
           <button type="button" role="tab" aria-selected={tab === 'docs'} className={tab === 'docs' ? 'on' : ''} onClick={() => setTab('docs')}>ドキュメント</button>
@@ -225,6 +236,7 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
           <button type="button" role="tab" aria-selected={tab === 'scrap'} className={tab === 'scrap' ? 'on' : ''} onClick={() => setTab('scrap')}>スクラップ<span className="count">{scraps.length}</span></button>
           <button type="button" role="tab" aria-selected={tab === 'members'} className={tab === 'members' ? 'on' : ''} onClick={() => setTab('members')}>メンバーと権限<span className="count">{parseMembers(pj['メンバー']).length}</span></button>
         </div>
+        {tab === 'kanban' && <CardBoard {...props} pid={id} />}
         {tab === 'cad' && (
           cads.length === 0
             ? <div className="empty-big"><p>まだCADデータがありません。</p>{edit && <p className="muted small">「ローカルPCからアップロード」でTOPアセンブリを選ぶと、子ファイルも一緒に登録されます。</p>}</div>
@@ -309,6 +321,7 @@ function ProjectDetail(props: PageProps & { pj: Row; back: () => void }) {
         if (cadOf(data, confirm)) {
           // 再登録：変わったファイルの版を上げ、EBOMを次の版にする
           const next = reuploadToProject(data, id, confirm, me.userId);
+          markDesignChange(next, [confirm, ...changedLocal(data, confirm)]);
           setData(next);
           setConfirm('');
           setTab('ebom');
